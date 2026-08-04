@@ -1,0 +1,25 @@
+# Core (verified working in this project's own environment)
+numpy>=1.24
+scipy>=1.10
+matplotlib>=3.7
+
+# Topology stage — REQUIRED for anything beyond seed_from_grid.
+# Version-pin these once scripts/day0_spike.py has confirmed the API
+# this project's topology.py assumes still matches the installed version.
+compas
+compas_quad
+compas_singular
+networkx        # used for the topology-search isomorphism/dedup step
+
+# Web/HTTP frontend
+fastapi
+uvicorn[standard]
+pydantic
+
+# Grasshopper frontend (only needed where Hops will actually run, e.g.
+# alongside Rhino, not necessarily in every dev/CI environment)
+ghhops-server
+flask
+
+# Testing
+pytest

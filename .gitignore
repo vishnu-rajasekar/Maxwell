@@ -1,0 +1,4 @@
+.agents/
+research/
+.DS_Store
+.claude/settings.local.json

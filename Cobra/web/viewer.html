@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Facade Copilot — Web Viewer</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+  #panel { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.6); padding: 10px 14px; border-radius: 6px; z-index: 10; }
+  #panel button { margin-top: 6px; }
+  #metrics { white-space: pre; font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <div><b>Facade Copilot</b> — dynamic workflow demo</div>
+  <div>API: <input id="apiUrl" value="http://localhost:8008" size="28"></div>
+  <button id="runBtn">Run pipeline</button>
+  <div id="metrics"></div>
+</div>
+<div id="viewer"></div>
+
+<!-- Minimal dependency: three.js from a CDN. Swap for a bundled build if
+     this needs to run offline / inside a locked-down Rhino web view later. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene, camera, renderer, meshObj;
+
+function initScene() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x111111);
+  camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 100);
+  camera.position.set(2.5, 2.5, 2.5);
+  camera.lookAt(0, 0, 0);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.getElementById('viewer').appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+  dir.position.set(3, 5, 2);
+  scene.add(dir);
+
+  animate();
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  if (meshObj) meshObj.rotation.z += 0.002;
+  renderer.render(scene, camera);
+}
+
+function buildMesh(vertices, faces) {
+  if (meshObj) scene.remove(meshObj);
+
+  const geom = new THREE.BufferGeometry();
+  const positions = new Float32Array(vertices.flat());
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+  // triangulate each quad face [a,b,c,d] -> (a,b,c),(a,c,d)
+  const indices = [];
+  for (const f of faces) {
+    const [a, b, c, d] = f;
+    indices.push(a, b, c, a, c, d);
+  }
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x66aadd, side: THREE.DoubleSide, flatShading: true, wireframe: false,
+  });
+  meshObj = new THREE.Mesh(geom, material);
+  scene.add(meshObj);
+
+  const wireGeom = new THREE.WireframeGeometry(geom);
+  const wire = new THREE.LineSegments(wireGeom, new THREE.LineBasicMaterial({ color: 0x223344 }));
+  meshObj.add(wire);
+}
+
+async function runPipeline() {
+  const apiUrl = document.getElementById('apiUrl').value;
+  document.getElementById('metrics').textContent = 'Running...';
+  try {
+    const res = await fetch(apiUrl + '/pipeline/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ surface_name: 'saddle', coarse_nu: 5, coarse_nv: 5,
+                              densify_subdivisions: 1, smooth_iterations: 5,
+                              form_density: 1.0, planarize_max_iters: 300 }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    buildMesh(data.vertices, data.faces);
+    document.getElementById('metrics').textContent = JSON.stringify(data.metrics, null, 2);
+  } catch (err) {
+    document.getElementById('metrics').textContent = 'Error: ' + err.message +
+      '\n\n(Is the API running? uvicorn facade_copilot.service.api:app --port 8008)';
+  }
+}
+
+document.getElementById('runBtn').addEventListener('click', runPipeline);
+initScene();
+</script>
+</body>
+</html>
