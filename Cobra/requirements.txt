@@ -4,12 +4,23 @@ scipy>=1.10
 matplotlib>=3.7
 
 # Topology stage — REQUIRED for anything beyond seed_from_grid.
-# Version-pin these once scripts/day0_spike.py has confirmed the API
-# this project's topology.py assumes still matches the installed version.
 compas
-compas_quad
-compas_singular
+# compas_quad is NOT on PyPI (see Task 0 report) -- it's vendored, patched
+# for COMPAS 2.x, and editable-installed separately:
+#   pip install -e vendor/compas_quad --no-deps
+# compas_singular is not currently used (see TASKS.md Task 4 -- NetworkX
+# handles isomorphism dedup instead) and isn't vendored.
 networkx        # used for the topology-search isomorphism/dedup step
+
+# Interactive topology viewer (scripts/view_topology_runs.py) — optional,
+# only needed for visual debugging, not the pipeline itself.
+# PySide6 pinned: compas_viewer 2.0.2's ToolBar.add_action() raises
+# TypeError under PySide6 6.11.x (QToolBar.addWidget(Button) argument-type
+# mismatch); 6.10.2 is Bonobo's own verified-working pin for the same
+# compas_viewer version, and this project's viewer avoids add_action()
+# entirely anyway (manual QAction, same workaround Bonobo's uses).
+compas_viewer
+PySide6==6.10.2
 
 # Web/HTTP frontend
 fastapi
