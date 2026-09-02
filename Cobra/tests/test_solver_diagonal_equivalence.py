@@ -189,6 +189,37 @@ def test_solver_rejects_out_of_range_rows():
         _build_solver(mesh, surface, [term])
 
 
+def test_duplicate_indices_in_a_row_match_legacy():
+    """A row may reference the same vertex twice, and both paths agree.
+
+    Codex review of dcf6b2e asked for duplicates to be REJECTED, on the
+    grounds that a selector row has one nonzero so S.T @ S should
+    contribute 1 while the flattened path counts 2. That premise is wrong:
+    for row [0, 0] the legacy code builds a (2, n) S with S[0,0]=S[1,0]=1
+    -- two rows, both at column 0 -- so S.T @ S contributes 2, exactly as
+    np.bincount does. This test pins that equivalence rather than adding a
+    restriction that would fix nothing and could reject a legitimate
+    future constraint.
+    """
+    surface, mesh = _case()
+    rows = [np.array([0, 0], dtype=np.intp), np.array([1, 2], dtype=np.intp)]
+    term = ConstraintTerm(name="dup", rows=rows, weight=1.0,
+                          project_fn=lambda V: [V[r] for r in rows])
+    solver = _build_solver(mesh, surface, [term])
+
+    S_all = _legacy_selector_blocks([term], solver.n)
+    legacy_diag = _legacy_build_global_matrix(solver, S_all, 0).diagonal()
+    assert legacy_diag[0] == pytest.approx(2.0, abs=1e-9), \
+        "legacy S.T @ S contributes 2 for a doubled index, not 1"
+    assert np.allclose(solver._build_global_diagonal(0), legacy_diag,
+                       rtol=0, atol=1e-12)
+
+    V0 = mesh.V.copy()
+    assert np.allclose(solver.solve(V0.copy()),
+                       _legacy_solve(solver, V0.copy(), max_iters=1),
+                       rtol=0, atol=1e-12)
+
+
 def test_solver_accepts_the_real_constraint_set():
     """The guard must not reject the constraints actually in use."""
     surface, mesh = _case()
