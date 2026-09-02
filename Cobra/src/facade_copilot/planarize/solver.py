@@ -124,6 +124,7 @@ class GuidedProjectionSolver:
         self._flat_rows: List[np.ndarray] = []
         self._diag_counts: List[np.ndarray] = []
         for term in self.constraints:
+            self._check_selector_contract(term)
             if len(term.rows):
                 flat = np.concatenate([np.asarray(r, dtype=np.intp).ravel()
                                        for r in term.rows])
@@ -134,6 +135,40 @@ class GuidedProjectionSolver:
             # this whole term reference each vertex
             self._diag_counts.append(
                 np.bincount(flat, minlength=self.n).astype(float))
+
+    def _check_selector_contract(self, term: ConstraintTerm) -> None:
+        """Reject any constraint whose rows are not pure selectors.
+
+        The diagonal global step is valid only under that contract (see the
+        module docstring). Enforcing it here, at the boundary where the
+        solver first interprets `rows`, means a constraint that breaks the
+        assumption fails loudly at construction rather than being silently
+        misread as a selector and producing a wrong global step.
+        """
+        if not getattr(term, "selector_rows", True):
+            raise NotImplementedError(
+                f"Constraint '{term.name}' declares selector_rows=False, but the "
+                "global step assumes pure selector rows (one nonzero per row), "
+                "which is what makes the normal matrix diagonal. Supporting "
+                "weighted or differencing rows requires restoring an explicit "
+                "sparse assembly and linear solve in _build_global_diagonal/solve."
+            )
+        for row in term.rows:
+            arr = np.asarray(row)
+            if arr.ndim != 1:
+                raise ValueError(
+                    f"Constraint '{term.name}' has a {arr.ndim}-D row; selector "
+                    "rows must be 1-D arrays of vertex indices.")
+            if not np.issubdtype(arr.dtype, np.integer):
+                raise ValueError(
+                    f"Constraint '{term.name}' has rows of dtype {arr.dtype}; "
+                    "selector rows must be integer vertex indices. Non-integer "
+                    "entries suggest per-entry weights, which the diagonal "
+                    "global step cannot represent.")
+            if arr.size and (arr.min() < 0 or arr.max() >= self.n):
+                raise ValueError(
+                    f"Constraint '{term.name}' references vertex index outside "
+                    f"[0, {self.n}).")
 
     def _current_weight(self, term: ConstraintTerm, it: int) -> float:
         if self.config.weight_schedule and term.name in self.config.weight_schedule:

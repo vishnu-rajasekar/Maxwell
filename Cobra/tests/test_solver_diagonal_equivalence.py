@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import numpy as np
+import pytest
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
@@ -32,7 +33,7 @@ from facade_copilot.densify_smooth import densify, laplacian_smooth
 from facade_copilot.form_find import form_find_fdm
 from facade_copilot.planarize.surface_geometry import saddle_surface, dome_surface
 from facade_copilot.planarize.solver import GuidedProjectionSolver, SolverConfig
-from facade_copilot.planarize.constraints import build_constraints
+from facade_copilot.planarize.constraints import build_constraints, ConstraintTerm
 
 WEIGHTS = dict(planarity=1.0, proximity=0.15, fairness=0.005,
                edge_length=0.005, aspect_ratio=0.005, boundary=5.0, feature=10.0)
@@ -110,8 +111,15 @@ def _legacy_solve(solver, V0, max_iters):
 # ---------------------------------------------------------------------------
 
 def test_global_matrix_is_diagonal():
-    """Load-bearing: if this ever fails, the diagonal global step is invalid
-    and _build_global_diagonal must be replaced with a real linear solve."""
+    """Demonstrates the property for the CURRENT constraint set.
+
+    Note this test alone is not the guard: _legacy_selector_blocks builds
+    S itself with one nonzero per row, so the product is diagonal by
+    construction and this could not fail. (Codex flagged exactly that
+    circularity.) The real guard is the solver-boundary contract check
+    exercised by the test_solver_rejects_* tests below, which fail when a
+    constraint violates the selector assumption.
+    """
     surface, mesh = _case()
     terms = build_constraints(mesh, surface, WEIGHTS)
     solver = GuidedProjectionSolver(mesh, surface, terms,
@@ -133,6 +141,58 @@ def test_every_constraint_row_is_a_pure_selector():
             arr = np.asarray(row).ravel()
             assert arr.ndim == 1 and arr.size >= 1
             assert np.issubdtype(arr.dtype, np.integer), term.name
+
+
+# ---------------------------------------------------------------------------
+# The actual guard: the solver rejects constraints that break the selector
+# contract, instead of silently misreading them as selectors. These are
+# non-circular -- they construct a violating term and assert the solver
+# refuses it.
+# ---------------------------------------------------------------------------
+
+def _valid_term(mesh, name="probe"):
+    rows = [np.array([i], dtype=np.intp) for i in range(mesh.n_vertices())]
+    return ConstraintTerm(name=name, rows=rows, weight=1.0,
+                          project_fn=lambda V: [V[r] for r in rows])
+
+
+def _build_solver(mesh, surface, terms):
+    return GuidedProjectionSolver(mesh, surface, terms,
+                                  SolverConfig(max_iters=1, verbose=False))
+
+
+def test_solver_rejects_declared_non_selector_rows():
+    """A differencing/weighted constraint declares selector_rows=False and
+    must be refused -- this is the escape hatch a future constraint author
+    is told to use, so it has to actually raise."""
+    surface, mesh = _case()
+    term = _valid_term(mesh)
+    term.selector_rows = False
+    with pytest.raises(NotImplementedError, match="selector_rows=False"):
+        _build_solver(mesh, surface, [term])
+
+
+def test_solver_rejects_non_integer_rows():
+    """Float rows are the shape per-entry weights would take."""
+    surface, mesh = _case()
+    term = _valid_term(mesh)
+    term.rows = [np.array([0.0, 1.0])]
+    with pytest.raises(ValueError, match="integer vertex indices"):
+        _build_solver(mesh, surface, [term])
+
+
+def test_solver_rejects_out_of_range_rows():
+    surface, mesh = _case()
+    term = _valid_term(mesh)
+    term.rows = [np.array([mesh.n_vertices() + 5], dtype=np.intp)]
+    with pytest.raises(ValueError, match="outside"):
+        _build_solver(mesh, surface, [term])
+
+
+def test_solver_accepts_the_real_constraint_set():
+    """The guard must not reject the constraints actually in use."""
+    surface, mesh = _case()
+    _build_solver(mesh, surface, build_constraints(mesh, surface, WEIGHTS))
 
 
 def test_diagonal_matches_legacy_assembled_matrix():

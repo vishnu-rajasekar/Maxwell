@@ -5,17 +5,22 @@ Each constraint contributes rows to a fixed sparse selector matrix S_i and,
 every iteration, a *local projection* p_i(V) -- the closest point on the
 constraint's feasible set to the current vertex positions touched by S_i.
 
-The global step then solves, once per iteration, the SAME sparse normal
-system for x, y, z independently:
+The global step then solves, once per iteration, the SAME normal system
+for x, y, z independently:
 
     (sum_i w_i S_i^T S_i) V_coord = sum_i w_i S_i^T p_i_coord
 
-Because S_i doesn't change between iterations, the left-hand matrix is
-assembled and factorized ONCE (see solver.py); only the right-hand side
-changes. This is what makes the method stable and fast compared to
-alternating projection: every constraint pulls on a shared, jointly-solved
-system every step instead of vertices being dragged back and forth by
-unrelated operators.
+That left-hand side is DIAGONAL, and the solver exploits it. Every S_i
+here is a pure selector -- one nonzero per row -- so each S_i^T S_i is
+diagonal, and the global step reduces to an elementwise division: each
+vertex moves to the weighted average of every target referencing it. The
+solver never assembles or factorizes a matrix; see solver.py's module
+docstring, and `selector_rows` on ConstraintTerm below for what happens
+if a future constraint breaks that assumption.
+
+This is what makes the method stable compared to alternating projection:
+every constraint pulls on a shared, jointly-solved system every step
+instead of vertices being dragged back and forth by unrelated operators.
 """
 from __future__ import annotations
 import numpy as np
@@ -33,6 +38,19 @@ class ConstraintTerm:
     weight: float
     project_fn: Callable[[np.ndarray], List[np.ndarray]]
     # project_fn(V) -> list of target blocks, one per row, matching len(rows[i])
+
+    # Rows are PURE SELECTORS: every entry is a vertex index contributing a
+    # single 1.0 to S_i, so each row has exactly one nonzero. The solver's
+    # global step depends on this -- it is what makes the normal matrix
+    # diagonal (see the module docstring above).
+    #
+    # A constraint needing weighted rows, or a differencing row with two
+    # nonzeros (e.g. penalizing p_a - p_b directly rather than through two
+    # separate selector rows), CANNOT be expressed here. Set this False and
+    # the solver raises instead of silently misreading the rows as
+    # selectors and computing a wrong global step; restoring a real sparse
+    # assembly + solve is then required.
+    selector_rows: bool = True
 
     def local_targets(self, V: np.ndarray):
         return self.project_fn(V)
