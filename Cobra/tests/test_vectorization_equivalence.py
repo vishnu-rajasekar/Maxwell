@@ -476,6 +476,70 @@ def test_boundary_targets_works_with_scalar_only_eval_surface():
     _assert_targets_equal(old_t, new_t, atol=1e-9)
 
 
+# ---------------------------------------------------------------------------
+# ParametricSurface.project_batch with scalar-only f/fx/fy (Codex-flagged:
+# the vectorized project_batch started passing whole arrays to the
+# constructor callables. The pre-vectorization project_batch just looped
+# over project(), which passes Python floats, so a ParametricSurface built
+# from scalar-only callables used to work and would now raise.)
+# ---------------------------------------------------------------------------
+
+def _scalar_only_saddle(scale=0.35):
+    """The same saddle as saddle_surface(), but built from callables that
+    reject array input -- exactly what a surface defined with `math`
+    functions, or a scalar callback into external geometry (a Rhino
+    NURBS evaluator, say), would look like."""
+
+    def _check(x, y):
+        if np.ndim(x) != 0 or np.ndim(y) != 0:
+            raise TypeError("this surface's f/fx/fy only accept scalars")
+
+    def f(x, y):
+        _check(x, y)
+        return scale * (x * x - y * y)
+
+    def fx(x, y):
+        _check(x, y)
+        return scale * 2.0 * x
+
+    def fy(x, y):
+        _check(x, y)
+        return -scale * 2.0 * y
+
+    return ParametricSurface(f, fx, fy, xlim=(-1.0, 1.0), ylim=(-1.0, 1.0))
+
+
+def test_parametric_surface_project_batch_supports_scalar_only_callables():
+    surface = _scalar_only_saddle()
+    rng = np.random.default_rng(11)
+    P = rng.uniform(-1, 1, size=(12, 3))
+
+    # must not raise, and must agree with the per-point project() path
+    result = surface.project_batch(P)
+    expected = np.array([surface.project(p) for p in P])
+    assert np.allclose(result, expected, atol=1e-12)
+
+
+def test_project_batch_helper_supports_scalar_only_callables():
+    """The module-level helper routes through ParametricSurface.project_batch,
+    so it must inherit the same scalar-only tolerance."""
+    surface = _scalar_only_saddle()
+    rng = np.random.default_rng(12)
+    P = rng.uniform(-1, 1, size=(12, 3))
+    assert np.allclose(project_batch(surface, P),
+                       np.array([surface.project(p) for p in P]), atol=1e-12)
+
+
+def test_vectorized_surface_still_takes_the_batch_path():
+    """The scalar fallback must not silently disable the speedup for the
+    normal (numpy-vectorized) surfaces the pipeline actually uses."""
+    surface = saddle_surface()
+    assert surface._accepts_array_input() is True
+    rng = np.random.default_rng(13)
+    P = rng.uniform(-1, 1, size=(12, 3))
+    assert np.allclose(surface.project_batch(P), _project_batch_old(surface, P), atol=1e-8)
+
+
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-v"]))

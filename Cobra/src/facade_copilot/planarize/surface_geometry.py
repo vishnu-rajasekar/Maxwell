@@ -57,12 +57,44 @@ class ParametricSurface:
         y = np.clip(y, *self.ylim)
         return np.array([x, y, self.f(x, y)])
 
+    def _accepts_array_input(self) -> bool:
+        """Whether f/fx/fy can be called on whole arrays at once.
+
+        The constructor annotates them as vectorized, but `project` calls
+        them with Python floats (see `float(p[0])` above), so a surface
+        built from scalar-only callables (math.sin rather than np.sin) is
+        perfectly usable through the documented scalar interface. Probe
+        once and cache, rather than wrapping the batch loop in a broad
+        try/except that would also swallow genuine numerical errors."""
+        cached = getattr(self, "_array_input_ok", None)
+        if cached is not None:
+            return cached
+        xm = 0.5 * (self.xlim[0] + self.xlim[1])
+        ym = 0.5 * (self.ylim[0] + self.ylim[1])
+        probe_x = np.array([xm, xm])
+        probe_y = np.array([ym, ym])
+        try:
+            ok = all(np.shape(fn(probe_x, probe_y)) == (2,)
+                     for fn in (self.f, self.fx, self.fy))
+        except Exception:
+            ok = False
+        self._array_input_ok = bool(ok)
+        return self._array_input_ok
+
     def project_batch(self, P: np.ndarray, iters: int = 8) -> np.ndarray:
         """Vectorized version of `project`: the same fixed-iteration
         Gauss-Newton scheme, run on all points at once via a closed-form
         2x2 solve instead of a Python loop + np.linalg.solve per point.
         Numerically verified identical to the per-point loop (see
-        scratchpad/verify_vectorization.py from the Task 2 speedup)."""
+        tests/test_vectorization_equivalence.py).
+
+        Falls back to the per-point `project` loop when f/fx/fy only accept
+        scalars -- the batch path is an optimization for surfaces whose
+        callables happen to be numpy-vectorized, not a new requirement on
+        how a ParametricSurface may be constructed."""
+        if not self._accepts_array_input():
+            return np.array([self.project(p, iters=iters) for p in P])
+
         x, y = P[:, 0].copy(), P[:, 1].copy()
         px, py, pz = P[:, 0], P[:, 1], P[:, 2]
         for _ in range(iters):
