@@ -30,7 +30,14 @@ The canonical Cobra check is:
 "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -v
 ```
 
-run from `Cobra/`. Invoke the interpreter by absolute path. Do **not** use
+run from `Cobra/`. The same command is declared in `.review-test-command` at
+the repository root, which the automatic Codex reviewer reads instead of
+guessing a runner from `PATH`; keep the two in sync. The reviewer runs under
+a `workspace-write` sandbox so it can execute the suite itself rather than
+reviewing on inspection alone — it is instructed not to modify files, and
+write access exists only so test runners can create their tempfiles.
+
+Invoke the interpreter by absolute path. Do **not** use
 `conda run -n facade-copilot python ...`: `conda run` only prepends the env
 to `PATH`, so any already-active virtualenv stays ahead of it and bare
 `python` resolves to that instead. The failure is silent-looking — pytest

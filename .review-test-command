@@ -1,0 +1,10 @@
+# Canonical verification command for the automatic Codex reviewer
+# (~/.claude/scripts/codex-review.sh reads the first non-comment line
+# and runs it with `eval` from the repository root).
+#
+# Must match the canonical check documented in AGENTS.md. Invoke the env
+# interpreter by absolute path: `conda run -n facade-copilot python` only
+# prepends the env to PATH, so an already-active virtualenv stays ahead of
+# it and bare `python` resolves to the wrong interpreter -- which reads as
+# a broken environment (ModuleNotFoundError: numpy) rather than a wrong one.
+cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q
