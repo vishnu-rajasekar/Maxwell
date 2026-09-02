@@ -69,6 +69,18 @@ python hops/component.py
 The planarizer (`src/facade_copilot/planarize/solver.py`) is unaccelerated
 local-global and converges only linearly (~0.98/iteration on the reference
 test case) — 300 iterations on a small mesh does NOT reach tight planarity
-tolerance yet, and the per-iteration Python loop is slow (300 iters ≈ 50s
-on an 81-vertex mesh). This is a known, documented limitation, not a
-silent one — see TASKS.md item 1.
+tolerance yet. This is a known, documented limitation, not a silent one.
+
+Speed is no longer part of that limitation. Tasks 2 and 2b took the
+reference case from ~349 ms/iteration to ~4.7 ms/iteration (74x) by
+vectorizing the constraint target functions and then removing the
+per-iteration sparse assembly and LU factorization entirely — the global
+system is diagonal, so the global step is an elementwise division. See
+TASKS.md Tasks 2/2b and `runs/task2_bench/` for the measurements.
+
+The remaining issue is the convergence *rate*, not the cost per
+iteration. Anderson acceleration was implemented, benchmarked and found
+not to beat plain relaxation on this case; it is available opt-in
+(`SolverConfig.use_anderson`) but defaults off and is not recommended
+without re-tuning. Now that iterations are cheap, simply running many
+more of them is a viable interim answer.

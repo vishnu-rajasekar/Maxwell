@@ -94,6 +94,16 @@ Do not silently change solver defaults that existing tests depend on.
    `runs/task2_bench/result.json` and the `use_anderson` comment in
    `solver.py`.
 
+   Further evidence against it, from re-running the bench after Task 2b:
+   plain relaxation reproduced its previous numbers to ~1e-15 (the
+   expected floating-point reassociation), but every Anderson row moved
+   materially — e.g. memory=5/beta=1.0 envelope 0.0605 -> 0.0794. The
+   only input that changed was last-bit rounding in the global step, so
+   the ill-conditioned `lstsq` over the residual history is amplifying
+   it. A scheme whose 150-iteration output swings ~30% on floating-point
+   noise is not a stable acceleration for this problem. Do not enable it
+   without a rank/conditioning guard on `dF`.
+
 **But the premise above was wrong.** This section assumed the per-face/
 per-vertex Python loops were what made the solver slow. They were not.
 Post-vectorization the targets are **0.8% of per-iteration cost** (3.3 ms
@@ -103,31 +113,43 @@ numerics in the top cost centres at all.
 
 ---
 
-## Task 2b — Sparse assembly in the solver (Class B, not yet started)
+## Task 2b — Sparse assembly in the solver (Class B) — DONE
 
 The real planarizer bottleneck, found while closing Task 2 (above).
 
-`GuidedProjectionSolver._build_global_matrix` builds `A` into a
-`scipy.sparse.lil_matrix` and accumulates `A += w * (S.T @ S)` once per
-constraint row, and does this **every iteration** because the weight
-schedule changes weights each iteration. Each `+=` reallocates.
+The intended fix was to precompute the constant `S.T @ S` blocks and
+rebuild only the data vector. The actual finding was stronger: **the
+assembled matrix was always diagonal**, so there was nothing to assemble.
 
-The structure is fixed: `S_i` depends only on mesh topology (already
-noted in `_assemble_selector_matrices`), so every `S.T @ S` is constant
-across iterations and across weight changes. Only the scalar `w`
-multiplying each one moves. So the per-iteration work should be a
-weighted sum of precomputed constant sparse blocks — ideally accumulated
-once into fixed COO index arrays where only the data vector is rebuilt —
-not a from-scratch `lil_matrix` assembly.
+Every `ConstraintTerm` addresses its vertices through a selector with
+exactly one nonzero per row, so each `S.T @ S` is diagonal and so is
+their weighted sum. The solver was building a `lil_matrix` from ~466
+selector blocks and running a full sparse LU (`spla.factorized`) every
+iteration, to compute what is an elementwise division. The global step
+is just "each vertex moves to the weighted average of every target
+referencing it" — the standard local-global/Shape-Up structure, which
+also explains the ~0.98/iteration linear convergence noted above.
 
-Exit criteria: numerically identical solver output on the canonical case
-(same tolerance style as `tests/test_vectorization_equivalence.py`), the
-full suite still passing, and a before/after `ms/iter` from
-`scripts/bench_task2_vectorization.py`.
+Both per-block Python loops are gone: the matrix build, and the
+right-hand-side accumulation (now one `np.bincount` scatter per
+coordinate per term).
 
-This gates Task 4 — enumeration runs the solver hundreds of times, so
-385 ms/iter on an 81-vertex mesh is the binding constraint on whether an
-overnight batch is feasible at all.
+**Result: 348.8 ms/iter → 4.7 ms/iter, 74x**, on the canonical 81-vertex
+case. The full test suite went from ~34s to ~16s as a side effect. The
+Task 2 target vectorization is now 60% of per-iteration cost, i.e. the
+dominant remaining term, which is the expected end state.
+
+Evidence: `scripts/bench_task2_vectorization.py` (times the pre-2b path
+and the current one in the same run), `runs/task2_bench/vectorization.json`.
+Equivalence: `tests/test_solver_diagonal_equivalence.py` keeps the pre-2b
+implementation verbatim and asserts identical output on two surfaces and
+under weight continuation, to 1e-9.
+
+`test_global_matrix_is_diagonal` is load-bearing: the optimization is only
+valid while every constraint row stays a pure selector. A future
+differencing-style constraint (two nonzeros in a row) would break it, and
+that test fails loudly rather than letting the solver compute a wrong
+global step silently. If it ever fails, restore a real linear solve.
 
 ---
 

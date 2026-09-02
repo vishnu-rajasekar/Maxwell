@@ -7,9 +7,17 @@ Per iteration:
      plane point, proximity -> closest surface point, fairness -> neighbor
      average, edge-length -> rescaled edge, boundary/feature -> curve
      projection).
-  2. GLOBAL step: solve one shared sparse linear system (prefactorized
-     once) that reconciles all local targets in a joint least-squares
-     sense, per coordinate (x, y, z independently, same matrix).
+  2. GLOBAL step: reconcile all local targets in a joint least-squares
+     sense, per coordinate (x, y, z independently, same system).
+
+     That system is DIAGONAL, which is what makes the global step cheap.
+     Every constraint addresses its vertices through a selector with
+     exactly one nonzero per row (see ConstraintTerm.rows), so each
+     S.T @ S is diagonal and so is their weighted sum. The global step is
+     therefore an elementwise division: each vertex moves to the
+     weighted average of every target that references it. No matrix
+     assembly and no factorization -- see _build_global_diagonal, and
+     test_solver_diagonal_equivalence.py which pins the property.
 
 This is fundamentally different from alternating COMPAS planarization +
 surface snapping: there, planarization is solved to completion, then the
@@ -103,37 +111,54 @@ class GuidedProjectionSolver:
     # -- assembly ------------------------------------------------------
 
     def _assemble_selector_matrices(self):
-        """Build S_i (sparse, rows_i x n) once per constraint; these never
-        change since they only depend on mesh topology, not geometry."""
-        self._S = []
+        """Precompute the per-term vertex-index map and diagonal weight,
+        once. Both depend only on mesh topology, not geometry, so neither
+        changes across iterations or under weight continuation.
+
+        Replaces the explicit per-block sparse selector matrices S_i. Each
+        S_i had exactly one nonzero per row, so it was only ever a gather
+        (S @ x == x[row]) and a scatter (S.T @ y == scatter y into row) --
+        both of which numpy does directly on the flattened index array,
+        without materializing the matrix.
+        """
+        self._flat_rows: List[np.ndarray] = []
+        self._diag_counts: List[np.ndarray] = []
         for term in self.constraints:
-            blocks = []
-            for row in term.rows:
-                k = len(row)
-                S = sp.lil_matrix((k, self.n))
-                for r, v in enumerate(row):
-                    S[r, v] = 1.0
-                blocks.append(S.tocsr())
-            self._S.append(blocks)
+            if len(term.rows):
+                flat = np.concatenate([np.asarray(r, dtype=np.intp).ravel()
+                                       for r in term.rows])
+            else:
+                flat = np.zeros(0, dtype=np.intp)
+            self._flat_rows.append(flat)
+            # diagonal of sum_blocks(S.T @ S): how many local rows across
+            # this whole term reference each vertex
+            self._diag_counts.append(
+                np.bincount(flat, minlength=self.n).astype(float))
 
     def _current_weight(self, term: ConstraintTerm, it: int) -> float:
         if self.config.weight_schedule and term.name in self.config.weight_schedule:
             return self.config.weight_schedule[term.name](it)
         return term.weight
 
-    def _build_global_matrix(self, it: int) -> sp.csr_matrix:
-        A = sp.lil_matrix((self.n, self.n))
-        for term, blocks in zip(self.constraints, self._S):
+    def _build_global_diagonal(self, it: int) -> np.ndarray:
+        """The diagonal of the global least-squares system at iteration
+        `it`. See the module docstring for why it is diagonal."""
+        # tiny regularization for numerical safety (keeps the system
+        # nonsingular even if some vertex is under-constrained at low
+        # iteration weights)
+        diag = np.full(self.n, 1e-10)
+        for term, counts in zip(self.constraints, self._diag_counts):
             w = self._current_weight(term, it)
             if w <= 0:
                 continue
-            for S in blocks:
-                A += w * (S.T @ S)
-        A = A.tocsr()
-        # tiny regularization for numerical safety (keeps matrix SPD even
-        # if some vertex is under-constrained at low iteration weights)
-        A = A + 1e-10 * sp.eye(self.n)
-        return A
+            diag += w * counts
+        return diag
+
+    def _build_global_matrix(self, it: int) -> sp.csr_matrix:
+        """Explicit sparse form of the global system. Retained because it
+        states the least-squares problem the diagonal path solves, and the
+        equivalence test compares against it; `solve` does not use it."""
+        return sp.diags(self._build_global_diagonal(it)).tocsr()
 
     # -- main loop -------------------------------------------------------
 
@@ -147,37 +172,33 @@ class GuidedProjectionSolver:
         aa_x_hist: deque = deque(maxlen=cfg.anderson_memory + 1)
         aa_r_hist: deque = deque(maxlen=cfg.anderson_memory + 1)
 
-        # Weights can change under continuation, so rebuild + refactorize
-        # the matrix whenever the schedule says weights moved. For the MVP
-        # we rebuild every iteration (still cheap at this mesh size); for
-        # larger meshes, cache-by-weight-signature or freeze weights after
-        # a warmup phase and factorize once.
+        # Weights can change under continuation, so the diagonal is rebuilt
+        # every iteration. That is now a handful of vector operations
+        # (see _build_global_diagonal), so there is nothing left to cache
+        # or freeze -- the previous rebuild-and-refactorize per iteration
+        # was the solver's dominant cost.
         for it in range(cfg.max_iters):
             t0 = time.time()
-            A = self._build_global_matrix(it)
-            solve_fn = spla.factorized(A.tocsc())
+            diag = self._build_global_diagonal(it)
 
-            bx = np.zeros(self.n)
-            by = np.zeros(self.n)
-            bz = np.zeros(self.n)
+            b = np.zeros((self.n, 3))
             energy = 0.0
 
-            for term, blocks in zip(self.constraints, self._S):
+            for term, flat in zip(self.constraints, self._flat_rows):
                 w = self._current_weight(term, it)
-                if w <= 0:
+                if w <= 0 or flat.size == 0:
                     continue
-                targets = term.local_targets(V)
-                for S, row, tgt in zip(blocks, term.rows, targets):
-                    pts = V[row]
-                    energy += w * float(np.sum((pts - tgt) ** 2))
-                    bx += w * (S.T @ tgt[:, 0])
-                    by += w * (S.T @ tgt[:, 1])
-                    bz += w * (S.T @ tgt[:, 2])
+                # local_targets returns one array per block; stack them so
+                # the scatter below is a single vectorized operation rather
+                # than one sparse matvec per block
+                tgt = np.concatenate(term.local_targets(V), axis=0)
+                energy += w * float(np.sum((V[flat] - tgt) ** 2))
+                for c in range(3):
+                    b[:, c] += w * np.bincount(flat, weights=tgt[:, c],
+                                               minlength=self.n)
 
-            Vraw = np.empty_like(V)
-            Vraw[:, 0] = solve_fn(bx)
-            Vraw[:, 1] = solve_fn(by)
-            Vraw[:, 2] = solve_fn(bz)
+            # diagonal system -> elementwise division, no factorization
+            Vraw = b / diag[:, None]
 
             if cfg.use_anderson:
                 x_k = V.reshape(-1)
