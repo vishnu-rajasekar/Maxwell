@@ -34,3 +34,4 @@ flask
 
 # Testing
 pytest
+rhino3dm>=8.0   # reading .3dm design-intent geometry (facade_copilot.rhino_io)

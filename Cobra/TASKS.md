@@ -153,7 +153,69 @@ global step silently. If it ever fails, restore a real linear solve.
 
 ---
 
-## Task 3 — Real surface input (Class B)
+## Task 3 — Real surface input (Class B) — DONE
+
+Implemented additively, per the "don't change what's verified" rule:
+`ParametricSurface` is untouched.
+
+- `facade_copilot.rhino_io` reads a .3dm via rhino3dm and recovers the quad
+  design intent. Real gridshells are often delivered TRIANGULATED with a
+  bracing diagonal per quad, precisely because the quads are not flat
+  enough to glaze; merging the two triangles adjacent to each diagonal
+  reconstructs the quad grid. Checked rather than assumed —
+  `QuadRecovery.leftover_triangles` reports anything unconsumed.
+- `MeshSurface` (in `planarize/surface_geometry.py`) implements the same
+  `.project()`/`.project_batch()` interface with a true closest-point
+  query: KD-tree candidates over triangle centroids, then exact
+  point-to-triangle (`closest_point_on_triangles`, vectorized barycentric
+  region test). `max_projection_gap` verifies the candidate limit against
+  brute force. `eval(x, y)` raises — a mesh is not a height field.
+- `boundary_curve_targets` holds boundary vertices on a real outline
+  polyline instead of a rectangular parameter domain. Additive:
+  `build_constraints(..., boundary_segments=None)` keeps the old path
+  byte-for-byte for the analytic surfaces.
+
+Reference case: `tests/rhino/2026.05.14 EOC BBX Grid-shell arched right
+edge.3dm` — 615 vertices, 560 quads (58 native + 502 recovered), 0
+leftover. The recovered edges equal the file's own "Main elements" layer
+exactly (1174), which is the real cross-check that the merge rebuilt the
+intended grid. See `scripts/planarize_rhino_case.py` and Task 3b below.
+
+---
+
+## Task 3b — What the real case showed (read before Task 4)
+
+Running the planarizer on the recovered gridshell
+(`scripts/planarize_rhino_case.py`, 4000 iterations, ~200s):
+
+| | design intent | planarized |
+|---|---|---|
+| panel out-of-plane, mean | 21.9 mm | 2.40 mm |
+| p95 | 57.4 mm | 8.03 mm |
+| max | 78.4 mm | 13.14 mm |
+| panels flat to 20 mm | 298/560 | 560/560 |
+| panels flat to 10 mm | 202/560 | 549/560 |
+| envelope deviation, max | 0 mm | 184 mm |
+
+Two things this establishes:
+
+1. **The fabrication prize is real and countable.** Every quad brought
+   inside glazing tolerance is a bracing diagonal that need not exist —
+   502 of them in this model — and a flat quad panel instead of two
+   triangles.
+2. **Iteration count dominates, not weights.** 200 iterations leaves
+   panels at ~18 mm; 4000 reaches 2.4 mm. An earlier 400-iteration run
+   was misread as a topological limit on planarizability. It was not; it
+   was the documented ~0.98/iteration linear convergence. Do not draw
+   conclusions about a topology from a short run.
+
+The open cost is **envelope drift**: 184 mm max off the design surface,
+mean 43 mm. Whether that is acceptable is a design decision, and it is
+one axis of the trade-off study Task 4 should map.
+
+---
+
+## Task 3 — Real surface input (Class B) — original scope, for reference
 
 Currently only `saddle`/`dome` analytic test surfaces exist
 (`planarize/surface_geometry.py`). Add support for a surface supplied as

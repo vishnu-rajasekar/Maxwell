@@ -220,8 +220,44 @@ def feature_targets(mesh: QuadMesh, surface: ParametricSurface):
 # Assembly
 # ---------------------------------------------------------------------------
 
+def boundary_curve_targets(mesh: QuadMesh, segments: np.ndarray):
+    """Hold boundary vertices on a polyline given as (s, 2, 3) segment
+    endpoints -- typically the design mesh's own outline.
+
+    The `boundary_targets` above clamps to a rectangular parameter domain,
+    which only means anything for a `z = f(x, y)` surface over a rectangle.
+    A real outline (an arched edge, a trimmed opening) is a curve in space,
+    so boundary vertices are held by closest-point projection onto it
+    instead. Additive: `boundary_targets` is untouched and still used for
+    the analytic surfaces.
+    """
+    B = mesh.boundary
+    P0 = np.asarray(segments, dtype=float)[:, 0, :]
+    P1 = np.asarray(segments, dtype=float)[:, 1, :]
+    D = P1 - P0
+    denom = np.einsum("ij,ij->i", D, D)
+    denom = np.where(denom < 1e-30, 1e-30, denom)
+
+    def _fn(V):
+        pts = V[B]                                     # (b, 3)
+        # closest point on every segment, for every boundary vertex
+        w = pts[:, None, :] - P0[None, :, :]           # (b, s, 3)
+        t = np.einsum("bsj,sj->bs", w, D) / denom[None, :]
+        t = np.clip(t, 0.0, 1.0)
+        proj = P0[None, :, :] + t[:, :, None] * D[None, :, :]
+        d = np.einsum("bsj,bsj->bs", proj - pts[:, None, :], proj - pts[:, None, :])
+        nearest = proj[np.arange(len(pts)), np.argmin(d, axis=1)]
+        return [nearest[i:i + 1] for i in range(len(B))]
+    return _fn
+
+
 def build_constraints(mesh: QuadMesh, surface: ParametricSurface,
-                       weights: dict) -> List[ConstraintTerm]:
+                       weights: dict,
+                       boundary_segments: Optional[np.ndarray] = None
+                       ) -> List[ConstraintTerm]:
+    """`boundary_segments`, when given as (s, 2, 3) polyline endpoints,
+    holds the boundary on that curve instead of on a rectangular parameter
+    domain -- required for a MeshSurface, which has no such domain."""
     neighbors = vertex_neighbors(mesh)
     terms = []
 
@@ -262,11 +298,14 @@ def build_constraints(mesh: QuadMesh, surface: ParametricSurface,
         project_fn=aspect_ratio_targets(mesh),
     ))
 
+    boundary_fn = (boundary_curve_targets(mesh, boundary_segments)
+                   if boundary_segments is not None
+                   else boundary_targets(mesh, surface))
     terms.append(ConstraintTerm(
         name="boundary",
         rows=[np.array([i]) for i in mesh.boundary],
         weight=weights["boundary"],
-        project_fn=boundary_targets(mesh, surface),
+        project_fn=boundary_fn,
     ))
 
     if mesh.feature.size:

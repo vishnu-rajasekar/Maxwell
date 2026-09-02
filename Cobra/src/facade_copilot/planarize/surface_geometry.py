@@ -116,6 +116,158 @@ class ParametricSurface:
         return np.stack([x, y, self.f(x, y)], axis=-1)
 
 
+def closest_point_on_triangles(P: np.ndarray, A: np.ndarray, B: np.ndarray,
+                               C: np.ndarray) -> np.ndarray:
+    """Closest point on each triangle (A, B, C) to the matching point in P.
+
+    Vectorized barycentric region test (Ericson, *Real-Time Collision
+    Detection* 5.1.5): handles the vertex, edge and face regions exactly,
+    so this is a true closest-point query rather than a projection onto
+    the triangle's plane that may land outside the triangle.
+    All inputs (n, 3); returns (n, 3).
+    """
+    ab, ac, ap = B - A, C - A, P - A
+    d1 = np.einsum("ij,ij->i", ab, ap)
+    d2 = np.einsum("ij,ij->i", ac, ap)
+
+    bp = P - B
+    d3 = np.einsum("ij,ij->i", ab, bp)
+    d4 = np.einsum("ij,ij->i", ac, bp)
+
+    cp = P - C
+    d5 = np.einsum("ij,ij->i", ab, cp)
+    d6 = np.einsum("ij,ij->i", ac, cp)
+
+    vc = d1 * d4 - d3 * d2
+    vb = d5 * d2 - d1 * d6
+    va = d3 * d6 - d5 * d4
+    denom = va + vb + vc
+    denom = np.where(np.abs(denom) < 1e-30, 1e-30, denom)
+
+    # interior (face region) by default
+    v = vb / denom
+    w = vc / denom
+    result = A + v[:, None] * ab + w[:, None] * ac
+
+    def _put(mask, pts):
+        if mask.any():
+            result[mask] = pts[mask]
+
+    # edge AB
+    m = (vc <= 0) & (d1 >= 0) & (d3 <= 0)
+    t = np.divide(d1, d1 - d3, out=np.zeros_like(d1), where=(d1 - d3) != 0)
+    _put(m, A + t[:, None] * ab)
+    # edge AC
+    m = (vb <= 0) & (d2 >= 0) & (d6 <= 0)
+    t = np.divide(d2, d2 - d6, out=np.zeros_like(d2), where=(d2 - d6) != 0)
+    _put(m, A + t[:, None] * ac)
+    # edge BC
+    den = (d4 - d3) + (d5 - d6)
+    m = (va <= 0) & ((d4 - d3) >= 0) & ((d5 - d6) >= 0)
+    t = np.divide(d4 - d3, den, out=np.zeros_like(d4), where=den != 0)
+    _put(m, B + t[:, None] * (C - B))
+    # vertex regions
+    _put((d1 <= 0) & (d2 <= 0), A)
+    _put((d3 >= 0) & (d4 <= d3), B)
+    _put((d6 >= 0) & (d5 <= d6), C)
+    return result
+
+
+class MeshSurface:
+    """A target surface given as a triangle mesh rather than z = f(x, y).
+
+    Implements the same `.project()` / `.project_batch()` interface the
+    solver already relies on (see ParametricSurface), so nothing
+    downstream needs to know the difference -- this is the additive path
+    TASKS.md Task 3 asks for, not a change to ParametricSurface.
+
+    `.project()` is a real closest-point query: a KD-tree over triangle
+    centroids supplies candidates, then each candidate is solved exactly
+    with `closest_point_on_triangles`. The Newton iteration
+    ParametricSurface uses only works for analytic height fields and
+    cannot be applied to arbitrary geometry.
+
+    `n_candidates` trades accuracy for speed. The centroid nearest to a
+    query point does not always belong to the closest triangle -- long
+    thin triangles are the usual counterexample -- so several candidates
+    are tested. Raise it if `max_projection_gap` (a diagnostic on this
+    class) shows disagreement against a brute-force check.
+    """
+
+    def __init__(self, V: np.ndarray, triangles: np.ndarray,
+                 n_candidates: int = 24):
+        from scipy.spatial import cKDTree
+
+        self.V = np.asarray(V, dtype=float)
+        self.T = np.asarray(triangles, dtype=np.intp)
+        if self.T.ndim != 2 or self.T.shape[1] != 3:
+            raise ValueError("triangles must be (t, 3) vertex indices")
+        if not len(self.T):
+            raise ValueError("MeshSurface needs at least one triangle")
+        self.n_candidates = int(n_candidates)
+
+        self._A = self.V[self.T[:, 0]]
+        self._B = self.V[self.T[:, 1]]
+        self._C = self.V[self.T[:, 2]]
+        self._centroids = (self._A + self._B + self._C) / 3.0
+        self._tree = cKDTree(self._centroids)
+
+        lo, hi = self.V.min(axis=0), self.V.max(axis=0)
+        # present for interface compatibility; the mesh path uses
+        # boundary_curve_targets rather than the rectangular-domain logic
+        self.xlim = (float(lo[0]), float(hi[0]))
+        self.ylim = (float(lo[1]), float(hi[1]))
+
+    def eval(self, x, y):
+        raise NotImplementedError(
+            "MeshSurface is not a height field, so eval(x, y) is undefined: a "
+            "vertical line through (x, y) may miss the surface or cross it "
+            "several times. Use project()/project_batch(), and "
+            "boundary_curve_targets() for boundary handling.")
+
+    def project(self, p: np.ndarray, iters: int = 0) -> np.ndarray:
+        """`iters` is accepted and ignored, so this is interface-compatible
+        with ParametricSurface.project; the query here is exact, not
+        iterative."""
+        return self.project_batch(np.asarray(p, dtype=float)[None, :])[0]
+
+    def project_batch(self, P: np.ndarray) -> np.ndarray:
+        P = np.asarray(P, dtype=float)
+        if P.ndim != 2 or P.shape[1] != 3:
+            raise ValueError("project_batch expects (n, 3) points")
+        k = min(self.n_candidates, len(self.T))
+        _, idx = self._tree.query(P, k=k)
+        idx = np.atleast_2d(idx.T).T if k > 1 else idx.reshape(-1, 1)
+
+        n = len(P)
+        best = np.empty((n, 3))
+        best_d = np.full(n, np.inf)
+        rep = np.repeat(P, 1, axis=0)
+        for j in range(idx.shape[1]):
+            tri = idx[:, j]
+            cand = closest_point_on_triangles(rep, self._A[tri], self._B[tri],
+                                              self._C[tri])
+            d = np.einsum("ij,ij->i", cand - P, cand - P)
+            better = d < best_d
+            best_d = np.where(better, d, best_d)
+            best[better] = cand[better]
+        return best
+
+    def max_projection_gap(self, P: np.ndarray) -> float:
+        """Largest distance by which the candidate-limited projection differs
+        from a brute-force search over every triangle. A nonzero value means
+        `n_candidates` is too low for this mesh. O(len(P) * len(T)) -- a
+        diagnostic for tests, not for the solver loop."""
+        P = np.asarray(P, dtype=float)
+        fast = self.project_batch(P)
+        exact = np.empty_like(P)
+        for i, p in enumerate(P):
+            pts = closest_point_on_triangles(
+                np.repeat(p[None, :], len(self.T), axis=0), self._A, self._B, self._C)
+            exact[i] = pts[np.argmin(np.einsum("ij,ij->i", pts - p, pts - p))]
+        return float(np.linalg.norm(fast - exact, axis=1).max())
+
+
 def project_batch(surface, P: np.ndarray) -> np.ndarray:
     """Call surface.project_batch if the surface implements the fast path
     (e.g. ParametricSurface above); otherwise fall back to one
