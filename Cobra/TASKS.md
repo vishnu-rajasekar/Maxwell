@@ -80,6 +80,55 @@ Two independent improvements, do both:
 **Report back** with before/after timing and convergence-rate numbers.
 Do not silently change solver defaults that existing tests depend on.
 
+### Outcome (both parts done — read before starting Task 2b)
+
+1. **Vectorization: done, and it works.** ~12-14x on the target functions
+   (`scripts/bench_task2_vectorization.py`, evidence in
+   `runs/task2_bench/vectorization.json`). Numerical equivalence against
+   the pre-vectorization loops is asserted in
+   `tests/test_vectorization_equivalence.py`, which keeps the `*_old`
+   reference implementations the benchmark also reuses.
+2. **Anderson: implemented, benchmarked, NOT recommended.** No
+   configuration in memory {3,5} x beta {0.5,1.0} beat plain relaxation
+   by the pre-registered bar. Left as opt-in, default OFF. See
+   `runs/task2_bench/result.json` and the `use_anderson` comment in
+   `solver.py`.
+
+**But the premise above was wrong.** This section assumed the per-face/
+per-vertex Python loops were what made the solver slow. They were not.
+Post-vectorization the targets are **0.8% of per-iteration cost** (3.3 ms
+of 385 ms). A profile is ~100% scipy sparse-assembly overhead —
+`lil_matrix`, `tolil`, `get_index_dtype`, `check_format` — with no
+numerics in the top cost centres at all.
+
+---
+
+## Task 2b — Sparse assembly in the solver (Class B, not yet started)
+
+The real planarizer bottleneck, found while closing Task 2 (above).
+
+`GuidedProjectionSolver._build_global_matrix` builds `A` into a
+`scipy.sparse.lil_matrix` and accumulates `A += w * (S.T @ S)` once per
+constraint row, and does this **every iteration** because the weight
+schedule changes weights each iteration. Each `+=` reallocates.
+
+The structure is fixed: `S_i` depends only on mesh topology (already
+noted in `_assemble_selector_matrices`), so every `S.T @ S` is constant
+across iterations and across weight changes. Only the scalar `w`
+multiplying each one moves. So the per-iteration work should be a
+weighted sum of precomputed constant sparse blocks — ideally accumulated
+once into fixed COO index arrays where only the data vector is rebuilt —
+not a from-scratch `lil_matrix` assembly.
+
+Exit criteria: numerically identical solver output on the canonical case
+(same tolerance style as `tests/test_vectorization_equivalence.py`), the
+full suite still passing, and a before/after `ms/iter` from
+`scripts/bench_task2_vectorization.py`.
+
+This gates Task 4 — enumeration runs the solver hundreds of times, so
+385 ms/iter on an 81-vertex mesh is the binding constraint on whether an
+overnight batch is feasible at all.
+
 ---
 
 ## Task 3 — Real surface input (Class B)
@@ -113,6 +162,28 @@ has been individually verified. Cap the batch size explicitly (e.g. a
 few hundred candidates) and log
 progress/failures per-candidate rather than only a final summary, so a
 partial run overnight is still inspectable in the morning.
+
+---
+
+## Candidate for evaluation after Task 4 — jax_fdm
+
+`form_find_fdm` (see `form_find.py`) currently uses one hand-chosen, uniform
+force density across every edge, solved once, with no coordination between
+the equilibrium shape and the planarizer's separate pull toward flat.
+[jax_fdm](https://github.com/arpastrana/jax_fdm) (Pastrana et al.) is a
+JAX reimplementation of the same Force Density Method, made differentiable
+so per-edge force densities (and possibly support positions) can be
+optimized directly against a loss (e.g. proximity to the target surface,
+or load path) via gradient descent through the equilibrium solve, instead
+of guessed as a constant.
+
+Worth evaluating once Task 4's discrete topology search is working — it
+answers a different question (best force-density pattern for a *given*
+topology) than Task 4 (best topology among many). Note it does **not**
+add FEM/stress physics — still the same FDM equilibrium formulation, just
+a differentiable solve for the same force-density design variables. Would
+need its own COMPAS 2.x compatibility check (new dependency: JAX) before
+committing to it, the same way compas_singular was checked and rejected.
 
 ---
 

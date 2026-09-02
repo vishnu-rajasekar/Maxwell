@@ -18,7 +18,7 @@ import numpy as np
 
 from .topology import CoarseQuadTopology, seed_from_grid
 from .densify_smooth import densify, laplacian_smooth
-from .form_find import form_find_fdm
+from .form_find import form_find_fdm, load_path
 from .metrics import compute_candidate_metrics, CandidateMetrics
 from .planarize.solver import GuidedProjectionSolver, SolverConfig
 from .planarize.constraints import build_constraints
@@ -86,6 +86,12 @@ def run_pipeline(config: PipelineConfig = PipelineConfig(), surface=None,
     form_found = form_find_fdm(smoothed, force_density=config.form_density)
     timings["form_find"] = time.time() - t0
 
+    # Computed on the pre-planarization equilibrium mesh -- the geometry the
+    # FDM system actually solved on -- not the post-planarization result,
+    # so this reflects the real equilibrium force field rather than the
+    # same force density reapplied to flattened geometry.
+    structural_load_path = load_path(form_found, force_density=config.form_density)
+
     t0 = time.time()
     weights = config.planarize_weights or dict(
         planarity=1.0, proximity=0.15, fairness=0.005,
@@ -109,7 +115,7 @@ def run_pipeline(config: PipelineConfig = PipelineConfig(), surface=None,
 
     t0 = time.time()
     metrics = compute_candidate_metrics(
-        planarized, surface, force_density=config.form_density,
+        planarized, surface, load_path=structural_load_path,
         planarizer_converged=solver.converged(), planarizer_iterations=len(solver.history),
     )
     timings["metrics"] = time.time() - t0

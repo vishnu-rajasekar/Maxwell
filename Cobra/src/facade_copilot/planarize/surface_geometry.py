@@ -57,8 +57,45 @@ class ParametricSurface:
         y = np.clip(y, *self.ylim)
         return np.array([x, y, self.f(x, y)])
 
-    def project_batch(self, P: np.ndarray) -> np.ndarray:
-        return np.array([self.project(p) for p in P])
+    def project_batch(self, P: np.ndarray, iters: int = 8) -> np.ndarray:
+        """Vectorized version of `project`: the same fixed-iteration
+        Gauss-Newton scheme, run on all points at once via a closed-form
+        2x2 solve instead of a Python loop + np.linalg.solve per point.
+        Numerically verified identical to the per-point loop (see
+        scratchpad/verify_vectorization.py from the Task 2 speedup)."""
+        x, y = P[:, 0].copy(), P[:, 1].copy()
+        px, py, pz = P[:, 0], P[:, 1], P[:, 2]
+        for _ in range(iters):
+            z = self.f(x, y)
+            zx, zy = self.fx(x, y), self.fy(x, y)
+            rx, ry, rz = x - px, y - py, z - pz
+            a = 1.0 + zx * zx + 1e-9
+            b = zx * zy
+            c = 1.0 + zy * zy + 1e-9
+            gx = rx + zx * rz
+            gy = ry + zy * rz
+            det = a * c - b * b
+            dx = -(c * gx - b * gy) / det
+            dy = -(-b * gx + a * gy) / det
+            x = x + dx
+            y = y + dy
+        x = np.clip(x, *self.xlim)
+        y = np.clip(y, *self.ylim)
+        return np.stack([x, y, self.f(x, y)], axis=-1)
+
+
+def project_batch(surface, P: np.ndarray) -> np.ndarray:
+    """Call surface.project_batch if the surface implements the fast path
+    (e.g. ParametricSurface above); otherwise fall back to one
+    surface.project(p) call per point. This keeps the documented
+    .project()/.eval() interface (see pipeline.py's run_pipeline
+    docstring, and Task 3's planned MeshSurface) sufficient on its own --
+    project_batch is an opt-in speedup, not a new hard requirement on
+    every surface implementation."""
+    fn = getattr(surface, "project_batch", None)
+    if fn is not None:
+        return fn(P)
+    return np.array([surface.project(p) for p in P])
 
 
 def saddle_surface(scale=0.35, xlim=(-1.0, 1.0), ylim=(-1.0, 1.0)) -> ParametricSurface:

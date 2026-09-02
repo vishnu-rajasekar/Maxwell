@@ -26,11 +26,13 @@ from __future__ import annotations
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
+from collections import deque
 from dataclasses import dataclass, field
 from typing import List, Dict, Callable, Optional
 import time
 
 from .constraints import ConstraintTerm
+from .surface_geometry import project_batch as _project_batch
 
 
 @dataclass
@@ -43,10 +45,37 @@ class SolverConfig:
     relaxation: float = 1.0   # >1.0 = over-relaxation (accelerates plain
                                # local-global, which otherwise only
                                # converges linearly, ~0.98/iter on the MVP
-                               # test mesh -- see TASKS.md item on Anderson
-                               # acceleration for a more principled fix).
+                               # test mesh). Ignored when use_anderson=True.
                                # Keep in (1.0, 1.9); values near/above 2
                                # typically diverge.
+    use_anderson: bool = False   # opt-in: Anderson acceleration (Walker &
+                                   # Ni 2011 Type-II, least-squares mixing)
+                                   # in place of `relaxation`. Default OFF
+                                   # so existing behavior/tests don't
+                                   # silently change -- see TASKS.md Task 2.
+                                   #
+                                   # BENCHMARKED, NOT RECOMMENDED (see
+                                   # scripts/bench_task2_convergence.py and
+                                   # runs/task2_bench/result.json): on the
+                                   # canonical 5x5/densify=1 saddle case,
+                                   # 150 iterations, none of memory in
+                                   # {3, 5} x beta in {0.5, 1.0} beat plain
+                                   # relaxation by the pre-registered bar
+                                   # (>=10% lower max planarity error while
+                                   # not regressing envelope error by more
+                                   # than 10%). memory=5, beta=0.5 came
+                                   # closest (~4% lower planarity, ~25%
+                                   # lower envelope simultaneously) but
+                                   # also had a ~6x larger max_step than
+                                   # plain at the same iteration, i.e. it
+                                   # was less settled, not clearly further
+                                   # along a better trajectory. This is an
+                                   # available-but-unproven opt-in, not a
+                                   # working speedup -- do not enable by
+                                   # default or recommend without re-tuning
+                                   # and re-benchmarking first.
+    anderson_memory: int = 5      # number of previous iterates to mix over
+    anderson_beta: float = 1.0    # mixing parameter (1.0 = standard AA)
 
 
 @dataclass
@@ -112,6 +141,12 @@ class GuidedProjectionSolver:
         V = V0.copy()
         cfg = self.config
 
+        # Anderson acceleration history (only used if cfg.use_anderson).
+        # Bounded deques of the last (anderson_memory + 1) flattened
+        # iterates/residuals of the fixed-point map g(V) = Vraw.
+        aa_x_hist: deque = deque(maxlen=cfg.anderson_memory + 1)
+        aa_r_hist: deque = deque(maxlen=cfg.anderson_memory + 1)
+
         # Weights can change under continuation, so rebuild + refactorize
         # the matrix whenever the schedule says weights moved. For the MVP
         # we rebuild every iteration (still cheap at this mesh size); for
@@ -144,8 +179,28 @@ class GuidedProjectionSolver:
             Vraw[:, 1] = solve_fn(by)
             Vraw[:, 2] = solve_fn(bz)
 
-            omega = cfg.relaxation
-            Vnew = V + omega * (Vraw - V) if omega != 1.0 else Vraw
+            if cfg.use_anderson:
+                x_k = V.reshape(-1)
+                g_k = Vraw.reshape(-1)
+                r_k = g_k - x_k
+
+                aa_x_hist.append(x_k)
+                aa_r_hist.append(r_k)
+
+                if len(aa_r_hist) >= 2:
+                    dF = np.stack([aa_r_hist[i] - aa_r_hist[i - 1]
+                                    for i in range(1, len(aa_r_hist))], axis=1)
+                    dX = np.stack([aa_x_hist[i] - aa_x_hist[i - 1]
+                                    for i in range(1, len(aa_x_hist))], axis=1)
+                    gamma, *_ = np.linalg.lstsq(dF, r_k, rcond=None)
+                    beta = cfg.anderson_beta
+                    x_new = x_k + beta * r_k - (dX + beta * dF) @ gamma
+                else:
+                    x_new = g_k  # cold start: first step is a plain fixed-point step
+                Vnew = x_new.reshape(self.n, 3)
+            else:
+                omega = cfg.relaxation
+                Vnew = V + omega * (Vraw - V) if omega != 1.0 else Vraw
 
             max_step = float(np.max(np.linalg.norm(Vnew - V, axis=1)))
             V = Vnew
@@ -191,24 +246,25 @@ class GuidedProjectionSolver:
 def face_planarity_error(V: np.ndarray, F: np.ndarray) -> np.ndarray:
     """Per-face planarity deviation: RMS distance of the 4 vertices to
     their best-fit plane, normalized by a representative edge length so
-    the metric is roughly scale-invariant."""
-    errs = np.zeros(len(F))
-    for k, face in enumerate(F):
-        pts = V[face]
-        c = pts.mean(axis=0)
-        _, S, Vt = np.linalg.svd(pts - c)
-        normal = Vt[2]
-        dist = (pts - c) @ normal
-        scale = np.linalg.norm(pts[0] - pts[2]) + 1e-12  # diagonal as scale ref
-        errs[k] = np.sqrt(np.mean(dist ** 2)) / scale
-    return errs
+    the metric is roughly scale-invariant. Vectorized via a batched SVD
+    (numerically verified identical to the old per-face loop -- see
+    scratchpad/verify_vectorization.py from the Task 2 speedup)."""
+    pts = V[F]                                    # (n_faces, 4, 3)
+    c = pts.mean(axis=1, keepdims=True)
+    centered = pts - c
+    _, _, Vt = np.linalg.svd(centered)             # Vt: (n_faces, 3, 3)
+    normal = Vt[:, 2, :]                            # least-significant singular vector
+    dist = np.einsum('nij,nj->ni', centered, normal)
+    scale = np.linalg.norm(pts[:, 0, :] - pts[:, 2, :], axis=1) + 1e-12
+    return np.sqrt(np.mean(dist ** 2, axis=1)) / scale
 
 
 def envelope_error(V: np.ndarray, surface) -> np.ndarray:
     """Per-vertex distance to the reference surface (the 'permitted
-    surface envelope' deviation)."""
-    errs = np.zeros(len(V))
-    for i, p in enumerate(V):
-        cp = surface.project(p)
-        errs[i] = np.linalg.norm(p - cp)
-    return errs
+    surface envelope' deviation). Vectorized via the project_batch helper
+    (fast path if the surface implements .project_batch, otherwise falls
+    back to one .project() call per vertex -- see
+    surface_geometry.project_batch), so surfaces implementing only the
+    documented .project()/.eval() interface still work."""
+    proj = _project_batch(surface, V)
+    return np.linalg.norm(V - proj, axis=1)

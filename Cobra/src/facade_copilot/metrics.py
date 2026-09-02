@@ -9,7 +9,6 @@ import numpy as np
 from dataclasses import dataclass
 from .planarize.surface_geometry import QuadMesh
 from .planarize.solver import face_planarity_error, envelope_error
-from .form_find import load_path as _load_path
 
 
 @dataclass
@@ -42,15 +41,20 @@ def panel_skewness(mesh: QuadMesh) -> np.ndarray:
     return errs
 
 
-def compute_candidate_metrics(mesh: QuadMesh, surface, force_density: float,
+def compute_candidate_metrics(mesh: QuadMesh, surface, load_path: float,
                                planarizer_converged: bool, planarizer_iterations: int) -> CandidateMetrics:
+    """`mesh` is the final (post-planarization) geometry, used for the
+    planarity/envelope/skewness metrics below. `load_path` is passed in
+    rather than recomputed here because it must reflect the actual
+    pre-planarization FDM equilibrium solve (see pipeline.py) -- recomputing
+    it from the flattened `mesh` would reapply the force density to
+    geometry the FDM system never actually solved on."""
     plan = face_planarity_error(mesh.V, mesh.F)
     env = envelope_error(mesh.V, surface)
     skew = panel_skewness(mesh)
-    lp = _load_path(mesh, force_density=force_density)
 
     return CandidateMetrics(
-        load_path=lp,
+        load_path=load_path,
         planarity_max=float(plan.max()), planarity_mean=float(plan.mean()),
         envelope_max=float(env.max()), envelope_mean=float(env.mean()),
         skewness_max=float(skew.max()), skewness_mean=float(skew.mean()),

@@ -23,7 +23,7 @@ import scipy.sparse as sp
 from dataclasses import dataclass, field
 from typing import List, Callable, Optional
 
-from .surface_geometry import QuadMesh, ParametricSurface, vertex_neighbors
+from .surface_geometry import QuadMesh, ParametricSurface, vertex_neighbors, project_batch
 
 
 @dataclass
@@ -43,67 +43,85 @@ class ConstraintTerm:
 # ---------------------------------------------------------------------------
 
 def planarity_targets(mesh: QuadMesh):
+    """Vectorized via a batched SVD across all faces at once (numerically
+    verified identical to the old per-face loop -- see
+    scratchpad/verify_vectorization.py from the Task 2 speedup)."""
+    F = mesh.F
+
     def _fn(V):
-        targets = []
-        for face in mesh.F:
-            pts = V[face]                      # (4,3)
-            c = pts.mean(axis=0)
-            _, _, Vt = np.linalg.svd(pts - c)
-            normal = Vt[2]                      # least-significant singular vector
-            # project each point onto the best-fit plane through c
-            proj = pts - np.outer((pts - c) @ normal, normal)
-            targets.append(proj)
-        return targets
+        pts = V[F]                                    # (n_faces, 4, 3)
+        c = pts.mean(axis=1, keepdims=True)
+        centered = pts - c
+        _, _, Vt = np.linalg.svd(centered)             # Vt: (n_faces, 3, 3)
+        normal = Vt[:, 2, :]
+        d = np.einsum('nij,nj->ni', centered, normal)
+        proj = pts - d[:, :, None] * normal[:, None, :]
+        return list(proj)
     return _fn
 
 
 def proximity_targets(mesh: QuadMesh, surface: ParametricSurface, skip: Optional[np.ndarray] = None):
-    skip_set = set(skip.tolist()) if skip is not None else set()
+    """Vectorized via the project_batch helper (fast path if the surface
+    implements .project_batch, otherwise falls back to one .project() call
+    per vertex -- see surface_geometry.project_batch) instead of always
+    calling .project() per vertex per iteration -- this was the hottest
+    loop in the solver (every solver iteration, every non-skipped vertex)."""
+    n = mesh.n_vertices()
+    skip_mask = np.zeros(n, dtype=bool)
+    if skip is not None and skip.size:
+        skip_mask[skip] = True
 
     def _fn(V):
-        targets = []
-        for i in range(mesh.n_vertices()):
-            if i in skip_set:
-                targets.append(V[i:i + 1])  # no-op target (weight should be 0 for these anyway)
-                continue
-            targets.append(surface.project(V[i])[None, :])
-        return targets
+        proj = project_batch(surface, V)
+        proj[skip_mask] = V[skip_mask]  # no-op target (weight should be 0 for these anyway)
+        return [proj[i:i + 1] for i in range(n)]
     return _fn
 
 
 def fairness_targets(mesh: QuadMesh, neighbors: List[List[int]]):
+    """Vectorized: precompute a sparse row-averaging matrix once (topology
+    doesn't change between iterations), then every call is one sparse
+    matvec instead of a Python loop over vertices."""
+    n = mesh.n_vertices()
+    rows, cols, data = [], [], []
+    empty = np.zeros(n, dtype=bool)
+    for i, nbrs in enumerate(neighbors):
+        if len(nbrs) == 0:
+            empty[i] = True
+            continue
+        w = 1.0 / len(nbrs)
+        for j in nbrs:
+            rows.append(i)
+            cols.append(j)
+            data.append(w)
+    M = sp.csr_matrix((data, (rows, cols)), shape=(n, n))
+
     def _fn(V):
-        targets = []
-        for i in range(mesh.n_vertices()):
-            nbrs = neighbors[i]
-            if len(nbrs) == 0:
-                targets.append(V[i:i + 1])
-                continue
-            targets.append(V[nbrs].mean(axis=0, keepdims=True))
-        return targets
+        avg = M @ V
+        avg[empty] = V[empty]
+        return [avg[i:i + 1] for i in range(n)]
     return _fn
 
 
 def edge_length_targets(mesh: QuadMesh, target_length: Optional[float] = None):
+    E = mesh.edges
     if target_length is None:
         target_length = float(np.linalg.norm(
-            mesh.V[mesh.edges[:, 0]] - mesh.V[mesh.edges[:, 1]], axis=1).mean())
+            mesh.V[E[:, 0]] - mesh.V[E[:, 1]], axis=1).mean())
 
     def _fn(V):
-        targets = []
-        for a, b in mesh.edges:
-            pa, pb = V[a], V[b]
-            mid = 0.5 * (pa + pb)
-            d = pb - pa
-            length = np.linalg.norm(d)
-            if length < 1e-12:
-                targets.append(np.stack([pa, pb]))
-                continue
-            dirn = d / length
-            new_pa = mid - 0.5 * target_length * dirn
-            new_pb = mid + 0.5 * target_length * dirn
-            targets.append(np.stack([new_pa, new_pb]))
-        return targets
+        pa, pb = V[E[:, 0]], V[E[:, 1]]
+        mid = 0.5 * (pa + pb)
+        d = pb - pa
+        length = np.linalg.norm(d, axis=1)
+        degenerate = length < 1e-12
+        safe_len = np.where(degenerate, 1.0, length)
+        dirn = d / safe_len[:, None]
+        new_pa = mid - 0.5 * target_length * dirn
+        new_pb = mid + 0.5 * target_length * dirn
+        new_pa = np.where(degenerate[:, None], pa, new_pa)
+        new_pb = np.where(degenerate[:, None], pb, new_pb)
+        return [np.stack([a, b]) for a, b in zip(new_pa, new_pb)]
     return _fn, target_length
 
 
@@ -113,22 +131,24 @@ def aspect_ratio_targets(mesh: QuadMesh):
     a pure planarity+proximity solve tends to produce near high curvature).
     Replace with a stricter min/max edge-ratio penalty if the fabrication
     spec needs a hard bound instead of a soft nudge."""
+    F = mesh.F
+
     def _fn(V):
-        targets = []
-        for face in mesh.F:
-            p0, p1, p2, p3 = V[face]
-            m1, m2 = 0.5 * (p0 + p2), 0.5 * (p1 + p3)
-            d1, d2 = p2 - p0, p3 - p1
-            L1, L2 = np.linalg.norm(d1), np.linalg.norm(d2)
-            Lt = 0.5 * (L1 + L2)
-            u1 = d1 / L1 if L1 > 1e-12 else np.zeros(3)
-            u2 = d2 / L2 if L2 > 1e-12 else np.zeros(3)
-            new_p0 = m1 - 0.5 * Lt * u1
-            new_p2 = m1 + 0.5 * Lt * u1
-            new_p1 = m2 - 0.5 * Lt * u2
-            new_p3 = m2 + 0.5 * Lt * u2
-            targets.append(np.stack([new_p0, new_p1, new_p2, new_p3]))
-        return targets
+        pts = V[F]
+        p0, p1, p2, p3 = pts[:, 0], pts[:, 1], pts[:, 2], pts[:, 3]
+        m1, m2 = 0.5 * (p0 + p2), 0.5 * (p1 + p3)
+        d1, d2 = p2 - p0, p3 - p1
+        L1 = np.linalg.norm(d1, axis=1)
+        L2 = np.linalg.norm(d2, axis=1)
+        Lt = 0.5 * (L1 + L2)
+        deg1, deg2 = L1 <= 1e-12, L2 <= 1e-12
+        u1 = np.where(deg1[:, None], 0.0, d1 / np.where(deg1, 1.0, L1)[:, None])
+        u2 = np.where(deg2[:, None], 0.0, d2 / np.where(deg2, 1.0, L2)[:, None])
+        new_p0 = m1 - 0.5 * Lt[:, None] * u1
+        new_p2 = m1 + 0.5 * Lt[:, None] * u1
+        new_p1 = m2 - 0.5 * Lt[:, None] * u2
+        new_p3 = m2 + 0.5 * Lt[:, None] * u2
+        return [np.stack([a, b, c, d]) for a, b, c, d in zip(new_p0, new_p1, new_p2, new_p3)]
     return _fn
 
 
@@ -136,22 +156,33 @@ def boundary_targets(mesh: QuadMesh, surface: ParametricSurface, boundary_curve:
     """Pull boundary vertices onto the true boundary curve of the surface
     (here: simply clamp to the domain edge and re-evaluate the surface,
     i.e. keep (x,y) on the domain rectangle boundary). Replace
-    `boundary_curve` with a real trimmed-edge projector for production."""
+    `boundary_curve` with a real trimmed-edge projector for production.
+
+    Only the clip/snap arithmetic is vectorized (pure numpy, no surface
+    dependency) -- `surface.eval` is still called once per boundary point
+    with scalar (x, y), matching the documented eval()/project() interface
+    (see pipeline.py's run_pipeline docstring). `boundary` is typically a
+    small perimeter set, not the full vertex set, so batching this call
+    the way proximity_targets batches project_batch would trade interface
+    safety for a speedup this loop doesn't actually need."""
+    B = mesh.boundary
+    x0, x1 = surface.xlim
+    y0, y1 = surface.ylim
+
     def _fn(V):
-        targets = []
-        for i in mesh.boundary:
-            p = V[i]
-            x = np.clip(p[0], *surface.xlim)
-            y = np.clip(p[1], *surface.ylim)
-            # snap to nearest domain edge to keep it ON the boundary, not just inside it
-            dx = min(abs(x - surface.xlim[0]), abs(x - surface.xlim[1]))
-            dy = min(abs(y - surface.ylim[0]), abs(y - surface.ylim[1]))
-            if dx < dy:
-                x = surface.xlim[0] if abs(x - surface.xlim[0]) < abs(x - surface.xlim[1]) else surface.xlim[1]
-            else:
-                y = surface.ylim[0] if abs(y - surface.ylim[0]) < abs(y - surface.ylim[1]) else surface.ylim[1]
-            targets.append(surface.eval(np.array(x), np.array(y))[None, :])
-        return targets
+        p = V[B]
+        x = np.clip(p[:, 0], x0, x1)
+        y = np.clip(p[:, 1], y0, y1)
+        # snap to nearest domain edge to keep it ON the boundary, not just inside it
+        dx = np.minimum(np.abs(x - x0), np.abs(x - x1))
+        dy = np.minimum(np.abs(y - y0), np.abs(y - y1))
+        snap_x = dx < dy
+        x_snapped = np.where(np.abs(x - x0) < np.abs(x - x1), x0, x1)
+        y_snapped = np.where(np.abs(y - y0) < np.abs(y - y1), y0, y1)
+        x = np.where(snap_x, x_snapped, x)
+        y = np.where(snap_x, y, y_snapped)
+        pts = np.stack([surface.eval(float(xi), float(yi)) for xi, yi in zip(x, y)])
+        return [pts[i:i + 1] for i in range(len(B))]
     return _fn
 
 
