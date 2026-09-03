@@ -34,8 +34,14 @@ new thin adapter, not by touching the pipeline.
   `delete_strip`) via a vendored, patched copy (`vendor/compas_quad`;
   not on PyPI, needed COMPAS 2.x compatibility fixes — see `TASKS.md`
   Task 0/1). `compas_singular` is not currently used.
-- **Not yet built:** topology enumeration/search loop, ML surrogate,
-  real (non-analytic) surface input (NURBS/Brep from Rhino).
+- **Verified working:** bounded strip add/delete topology enumeration with
+  graph-isomorphism deduplication; mesh-backed Rhino surface input; and a
+  harmonic-UV orientation study using the Tang-style quadratic-constraint
+  solver. The study emits geometry, plots, CSV, and JSON rather than only a
+  scalar ranking.
+- **Not yet built:** ML surrogate and a coupled equilibrium-plus-planarity
+  solve. Current structural values are a separate comparative frame analysis,
+  not Tang's force variables inside the projection system.
 
 See TASKS.md for the ordered, paced plan — this is explicitly NOT meant
 to be run as one unattended overnight batch. See ARCHITECTURE.md for the
@@ -54,6 +60,11 @@ python scripts/day0_spike.py
 # 2. Run what's already known to work
 python -m pytest tests/ -v
 python scripts/run_pipeline_demo.py --surface saddle --max-iters 300
+
+# Explore the real gridshell: 5 UV rotations x 3 edge-preservation levels
+python scripts/explore_rhino_patterns.py
+# Open runs/pattern_exploration/viewer.html; static atlas/plots and metrics
+# are written beside it.
 
 # 3. Web frontend
 uvicorn facade_copilot.service.api:app --reload --port 8008 --app-dir src

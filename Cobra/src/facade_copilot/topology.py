@@ -116,12 +116,91 @@ def delete_strip(topology: CoarseQuadTopology, strip_id) -> CoarseQuadTopology:
 
 
 def enumerate_topology_variants(topology: CoarseQuadTopology, max_variants: int = 20,
-                                 seed: int = 0) -> List[CoarseQuadTopology]:
-    """Day-1/2 enumeration entry point (similarity-driven topology search).
+                                 seed: int = 0,
+                                 max_edit_depth: int = 1) -> List[CoarseQuadTopology]:
+    """Enumerate a bounded, deterministic family of strip-edit topologies.
 
-    STUB: currently returns only the input topology. Once add_strip /
-    delete_strip are real, this should apply a bounded set of strip edits
-    (respecting a NetworkX-based isomorphism-dedup step) and return the
-    resulting distinct variants.
+    The input is distance zero. Each breadth-first layer applies every valid
+    strip deletion and one insertion along every collected polyedge. Graph
+    isomorphism with boundary labels removes relabelled duplicates. This is
+    deliberately bounded: Oval's topology grammar is combinatorial, so an
+    explicit ``max_variants`` is a safety property rather than a tuning hint.
+
+    Geometry is *not* used for deduplication. Two meshes with the same
+    connectivity and boundary status are the same topology even if a grammar
+    operation assigned different temporary coordinates.
     """
-    return [topology]
+    if max_variants < 1:
+        return []
+    if max_edit_depth < 0:
+        raise ValueError("max_edit_depth must be non-negative")
+    _require_compas_quad()
+
+    import networkx as nx
+
+    def graph_of(candidate):
+        graph = nx.Graph()
+        boundary_edges = set()
+        counts = {}
+        for face in candidate.F:
+            for i in range(4):
+                edge = tuple(sorted((int(face[i]), int(face[(i + 1) % 4]))))
+                counts[edge] = counts.get(edge, 0) + 1
+        boundary_edges = {edge for edge, count in counts.items() if count == 1}
+        boundary_vertices = {v for edge in boundary_edges for v in edge}
+        graph.add_nodes_from((i, {"boundary": i in boundary_vertices})
+                             for i in range(len(candidate.V)))
+        graph.add_edges_from(counts)
+        return graph
+
+    node_match = nx.algorithms.isomorphism.categorical_node_match(
+        "boundary", False)
+    accepted = [topology]
+    accepted_graphs = [graph_of(topology)]
+    frontier = [topology]
+    rng = np.random.default_rng(seed)
+
+    def accept(candidate):
+        if candidate.F.ndim != 2 or candidate.F.shape[1] != 4:
+            return False
+        if any(len(set(map(int, face))) != 4 for face in candidate.F):
+            return False
+        graph = graph_of(candidate)
+        for prior in accepted_graphs:
+            if (len(graph) == len(prior)
+                    and graph.number_of_edges() == prior.number_of_edges()
+                    and nx.is_isomorphic(graph, prior, node_match=node_match)):
+                return False
+        accepted.append(candidate)
+        accepted_graphs.append(graph)
+        return True
+
+    for _depth in range(1, max_edit_depth + 1):
+        next_frontier = []
+        for current in frontier:
+            operations = [("delete", skey) for skey in list_strips(current)]
+            cqm = _to_coarse_quad_mesh(current)
+            cqm.collect_polyedges()
+            operations.extend(("add", list(polyedge))
+                              for _key, polyedge in cqm.polyedges(data=True))
+            # A fixed seed varies exploration order reproducibly when the cap
+            # is smaller than the available grammar neighbourhood.
+            rng.shuffle(operations)
+            for operation, argument in operations:
+                try:
+                    candidate = (delete_strip(current, argument)
+                                 if operation == "delete"
+                                 else add_strip(current, argument))
+                except Exception:
+                    # Some grammar moves are undefined at poles or would
+                    # collapse a boundary. They are invalid candidates, not a
+                    # reason to lose the rest of an overnight batch.
+                    continue
+                if accept(candidate):
+                    next_frontier.append(candidate)
+                    if len(accepted) >= max_variants:
+                        return accepted
+        if not next_frontier:
+            break
+        frontier = next_frontier
+    return accepted

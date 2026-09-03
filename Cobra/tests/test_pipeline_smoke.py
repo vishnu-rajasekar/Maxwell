@@ -22,7 +22,7 @@ except ImportError:
 from facade_copilot.pipeline import run_pipeline, PipelineConfig
 from facade_copilot.topology import (
     seed_from_grid, CoarseQuadTopology, try_import_compas_quad,
-    add_strip, delete_strip, list_strips,
+    add_strip, delete_strip, list_strips, enumerate_topology_variants,
 )
 from facade_copilot.densify_smooth import densify, laplacian_smooth
 from facade_copilot.form_find import form_find_fdm
@@ -154,6 +154,21 @@ def test_delete_strip_produces_valid_quad_mesh():
     result = delete_strip(topo, strips[-1])
     _assert_valid_quad_mesh(result)
     assert result.source.startswith("seed_grid->strip_delete:")
+
+
+@_needs_compas_quad
+def test_enumeration_returns_bounded_distinct_valid_variants():
+    surface = saddle_surface()
+    topo = seed_from_grid(surface, nu=3, nv=3)
+    variants = enumerate_topology_variants(
+        topo, max_variants=8, seed=7, max_edit_depth=1)
+    assert 1 < len(variants) <= 8
+    assert variants[0] is topo
+    for variant in variants:
+        _assert_valid_quad_mesh(variant)
+    signatures = {(len(v.V), len(v.F), len({tuple(sorted(e)) for f in v.F
+                   for e in zip(f, np.roll(f, -1))})) for v in variants}
+    assert len(signatures) > 1
 
 
 if __name__ == "__main__":
