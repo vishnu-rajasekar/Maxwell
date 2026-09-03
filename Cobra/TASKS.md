@@ -215,6 +215,57 @@ one axis of the trade-off study Task 4 should map.
 
 ---
 
+## Task 3c — CORRECTION: the earlier fabrication result was not real
+
+The Task 3b table above reported panel out-of-plane falling 21.9 -> 2.40 mm
+and 560/560 panels flat to 20 mm. That was measured on flatness alone, and
+flatness alone is not a safe objective: a quad with one edge collapsed
+toward zero is a sliver, and a sliver is very nearly planar. The solver
+took that route. In the same run the worst aspect ratio went 2.67 -> 88,
+the shortest edge 1073 -> 33 mm, and 48 quads became non-convex. Cause:
+planarity ramps to 400 against edge_length 0.02 and aspect_ratio 0.01.
+
+`facade_copilot.panel_quality` now scores a panel buildable only if it
+passes flatness AND aspect AND minimum edge AND convexity, with limits set
+to the design's own figures. Report it wherever planarity is reported.
+
+`scripts/study_panel_quality.py`, 2000 iterations per row:
+
+| config | flat mm | aspect max | min edge | non-convex | buildable |
+|---|---|---|---|---|---|
+| DESIGN INTENT | 21.93 | 2.67 | 1073 | 0 | 202/560 |
+| baseline (Task 3b) | 4.31 | 1015 | 3 mm | 40 | 427/560 |
+| shape x25 | 5.75 | 10.19 | 252 | 42 | 400/560 |
+| shape x100 | 8.77 | 3.84 | 793 | 31 | 323/560 |
+| shape x100, ramp 100 | 17.02 | 3.75 | 738 | 11 | 211/560 |
+| shape x250, ramp 100 | 20.71 | 3.33 | 802 | 2 | 213/560 |
+| shape x500, ramp 50 | 22.38 | 1.76 | 1167 | 0 | 204/560 |
+
+The trade is monotone and there is no good corner. Preserve panel shape
+fully and flatness ends up at 22.4 mm, i.e. no better than the design's
+21.9. Buy real flatness and panels distort. Nothing in between delivers
+both.
+
+**This is a genuine topological limit, and this time it is evidenced.**
+(Task 3b's earlier "plateau" claim was iteration count and was withdrawn;
+this is a different result, reached by holding shape fixed and finding the
+flatness gain disappears.) A quad mesh can be made planar only where its
+edges follow a CONJUGATE curve network on the surface. This grid does not,
+which is visible in the design's own out-of-plane map: the error is banded
+and structured, not random.
+
+Consequence for Task 4: the way to a planar quad gridshell here is a
+different TOPOLOGY, not better solver tuning on this one. That is what the
+singularity-layout variants are for, and `panel_quality` is the metric each
+variant must be scored on -- never planarity alone.
+
+Withdrawn from Task 3b: "502 diagonals removable", the envelope trade-off
+curve, and the baked `[planarized import].3dm` -- all scored on flatness
+alone. The Task 4a statics results stand: they were measured on member
+topology and geometry, which panel shape does not affect.
+
+---
+
 ## Task 3 — Real surface input (Class B) — original scope, for reference
 
 Currently only `saddle`/`dome` analytic test surfaces exist
