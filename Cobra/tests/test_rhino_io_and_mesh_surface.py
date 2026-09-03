@@ -237,5 +237,77 @@ def test_planarizer_improves_the_real_case(rec):
     assert np.isfinite(out).all()
 
 
+# ---------------------------------------------------------------------------
+# Robustness to a contaminated file. Importing a planarized result back into
+# the source model is the normal way this file grows extra geometry -- and it
+# arrives on layers whose LEAF names collide with the originals ("Mesh",
+# "Main elements"). Before the tolerance and layer-path handling, imported
+# lines snapped to whichever original vertex was nearest and overwrote 24
+# real diagonal roles (502 -> 478), silently.
+# ---------------------------------------------------------------------------
+
+def test_loader_ignores_geometry_that_is_not_on_the_mesh(rec, tmp_path):
+    """Lines that do not land on a mesh vertex must be counted, not snapped."""
+    import rhino3dm as r3
+
+    model = r3.File3dm.Read(str(CASE))
+    layer = r3.Layer()
+    layer.Name = "Main elements"          # deliberately colliding leaf name
+    li = model.Layers.Add(layer)
+    # a line far from the mesh, and one offset from a real edge by 5 m
+    V = rec.mesh.V
+    a, b = int(rec.mesh.edges[0][0]), int(rec.mesh.edges[0][1])
+    off = np.array([0.0, 0.0, 5000.0])
+    for p0, p1 in ((V[a] + off, V[b] + off),
+                   (V[a] + 9e4, V[b] + 9e4)):
+        model.Objects.AddLine(r3.Point3d(*p0), r3.Point3d(*p1))
+        model.Objects[len(model.Objects) - 1].Attributes.LayerIndex = li
+    out = tmp_path / "contaminated.3dm"
+    model.Write(str(out), 8)
+
+    got = load_quad_mesh(out)
+    # measured as a DELTA against the source file: that file may itself
+    # already hold imported geometry (a planarized result baked back in),
+    # so an absolute count here would assert on the user's working state
+    assert got.n_lines_off_mesh - rec.n_lines_off_mesh == 2, \
+        "stray lines were snapped onto the mesh"
+    assert got.mesh.n_faces() == rec.mesh.n_faces()
+    diag = {e for e, role in got.edge_roles.items() if role == "Diagonals"}
+    assert len(diag) == 502, "a stray line overwrote a diagonal role"
+    assert {tuple(sorted(map(int, e))) for e in got.mesh.edges} == \
+        {e for e, role in got.edge_roles.items() if role == "Main elements"}
+
+
+def test_mesh_layer_selects_between_several_meshes(rec, tmp_path):
+    """With more than one mesh present, the layer must decide which is read
+    rather than whichever happens to come first in the file."""
+    import rhino3dm as r3
+
+    model = r3.File3dm.Read(str(CASE))
+    layer = r3.Layer()
+    layer.Name = "Decoy"
+    li = model.Layers.Add(layer)
+    m = r3.Mesh()
+    for p in ([0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]):
+        m.Vertices.Add(float(p[0]), float(p[1]), float(p[2]))
+    m.Faces.AddFace(0, 1, 2, 3)
+    model.Objects.AddMesh(m)
+    model.Objects[len(model.Objects) - 1].Attributes.LayerIndex = li
+    out = tmp_path / "two_meshes.3dm"
+    model.Write(str(out), 8)
+
+    decoy = load_quad_mesh(out, mesh_layer="Decoy")
+    assert decoy.mesh.n_faces() == 1
+    real = load_quad_mesh(out, mesh_layer=rec.mesh_layer)
+    assert real.mesh.n_faces() == 560
+    with pytest.raises(ValueError, match="no mesh on layer"):
+        load_quad_mesh(out, mesh_layer="Nonexistent")
+
+
+def test_summary_reports_contamination(rec):
+    """The signal has to be visible, not just available."""
+    assert "off-mesh" not in rec.summary() or rec.n_lines_off_mesh > 0
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

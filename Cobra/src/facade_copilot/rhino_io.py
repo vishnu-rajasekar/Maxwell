@@ -60,15 +60,24 @@ class QuadRecovery:
     leftover_triangles: int = 0          # triangles no diagonal could pair
     edge_roles: Dict[Tuple[int, int], str] = field(default_factory=dict)
     units: str = ""
+    n_lines_off_mesh: int = 0            # line endpoints that matched no mesh
+                                          # vertex within tolerance -- nonzero
+                                          # means the file holds geometry
+                                          # besides the mesh being read
+    mesh_layer: str = ""                 # full path of the layer read from
 
     @property
     def fully_recovered(self) -> bool:
         return self.leftover_triangles == 0
 
     def summary(self) -> str:
+        extra = (f", {self.n_lines_off_mesh} lines off-mesh (other geometry "
+                 f"in the file)" if self.n_lines_off_mesh else "")
+        layer = f", layer={self.mesh_layer!r}" if self.mesh_layer else ""
         return (f"{self.mesh.n_vertices()} vertices, {self.mesh.n_faces()} quads "
                 f"({self.n_native_quads} native + {self.n_merged_quads} merged), "
-                f"{self.leftover_triangles} leftover triangles, units={self.units}")
+                f"{self.leftover_triangles} leftover triangles, "
+                f"units={self.units}{layer}{extra}")
 
 
 def _mesh_faces(rh_mesh) -> Tuple[List[List[int]], List[List[int]]]:
@@ -118,7 +127,9 @@ def boundary_loop_edges(F: np.ndarray) -> np.ndarray:
 
 
 def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
-                   mesh_index: int = 0) -> QuadRecovery:
+                   mesh_index: int = 0, mesh_layer: Optional[str] = None,
+                   line_layers: Optional[Sequence[str]] = None,
+                   tolerance: float = 1e-6) -> QuadRecovery:
     """Load a .3dm and recover its quad design intent.
 
     `diagonal_layers` names the layer(s) whose line curves mark bracing
@@ -126,6 +137,22 @@ def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
     triangles sharing that edge are merged back into the quad they came
     from. A file whose mesh is already quad-dominant works too -- native
     quads are kept as-is and the merge simply finds nothing to do.
+
+    Layer names match either a leaf name ("Diagonals") or a full path
+    ("EOC::vr::Arch mesh::Diagonals"). Prefer full paths when the file may
+    contain more than one layer with the same leaf name -- importing a
+    result back into the source model is the usual way that happens, and
+    a leaf-name match would then silently mix the two.
+
+    `tolerance` (model units) is how close a line endpoint must be to a
+    mesh vertex to count as that vertex. It exists because a nearest-point
+    query always returns SOMETHING: without a distance limit, lines
+    belonging to different geometry in the same file snap onto whichever
+    mesh vertex happens to be closest and corrupt the edge roles. Lines
+    that match nothing are counted in `n_lines_off_mesh` instead.
+
+    `mesh_layer` selects which mesh to read when the file holds several;
+    without it the `mesh_index`-th mesh is used.
     """
     rh = _require_rhino3dm()
     path = Path(path)
@@ -133,20 +160,40 @@ def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
     if model is None:
         raise ValueError(f"could not read {path}")
 
-    meshes = [o.Geometry for o in model.Objects if isinstance(o.Geometry, rh.Mesh)]
-    if not meshes:
+    layer_path = {l.Index: l.FullPath for l in model.Layers}
+    layer_leaf = {l.Index: l.Name for l in model.Layers}
+
+    def _layer_matches(index, wanted):
+        return (layer_path.get(index, "") in wanted
+                or layer_leaf.get(index, "") in wanted)
+
+    mesh_objs = [o for o in model.Objects if isinstance(o.Geometry, rh.Mesh)]
+    if not mesh_objs:
         raise ValueError(f"{path.name} contains no mesh geometry")
-    rh_mesh = meshes[mesh_index]
+    if mesh_layer is not None:
+        wanted = {mesh_layer}
+        mesh_objs = [o for o in mesh_objs
+                     if _layer_matches(o.Attributes.LayerIndex, wanted)]
+        if not mesh_objs:
+            raise ValueError(
+                f"{path.name}: no mesh on layer {mesh_layer!r}. Available: "
+                + ", ".join(sorted({layer_path.get(o.Attributes.LayerIndex, '?')
+                                    for o in model.Objects
+                                    if isinstance(o.Geometry, rh.Mesh)})))
+    chosen = mesh_objs[mesh_index]
+    rh_mesh = chosen.Geometry
+    chosen_layer = layer_path.get(chosen.Attributes.LayerIndex, "")
 
     V = np.array([[p.X, p.Y, p.Z] for p in rh_mesh.Vertices], dtype=float)
     native_quads, tris = _mesh_faces(rh_mesh)
 
     # Which mesh edges are diagonals? Line curves coincide with mesh edges,
     # so match their endpoints back to vertices rather than trusting order.
-    layer_name = {l.Index: l.Name for l in model.Layers}
     diag_set = set(diagonal_layers)
+    line_set = set(line_layers) if line_layers is not None else None
     edge_roles: Dict[Tuple[int, int], str] = {}
     diagonals: List[Tuple[int, int]] = []
+    n_off_mesh = 0
     if len(V):
         from scipy.spatial import cKDTree
         tree = cKDTree(V)
@@ -154,16 +201,32 @@ def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
             geom = obj.Geometry
             if not isinstance(geom, rh.LineCurve):
                 continue
-            name = layer_name.get(obj.Attributes.LayerIndex, "")
+            li = obj.Attributes.LayerIndex
+            if line_set is not None and not _layer_matches(li, line_set):
+                continue
+            name = layer_leaf.get(li, "")
             a, b = geom.PointAtStart, geom.PointAtEnd
-            _, ia = tree.query([a.X, a.Y, a.Z])
-            _, ib = tree.query([b.X, b.Y, b.Z])
+            da, ia = tree.query([a.X, a.Y, a.Z])
+            db, ib = tree.query([b.X, b.Y, b.Z])
+            # a nearest-point query always returns something; without this
+            # bound, lines from other geometry in the file snap onto the
+            # mesh and silently overwrite real edge roles
+            if da > tolerance or db > tolerance:
+                n_off_mesh += 1
+                continue
             ia, ib = int(ia), int(ib)
             if ia == ib:
                 continue
             key = (ia, ib) if ia < ib else (ib, ia)
+            is_diag = _layer_matches(li, diag_set)
+            prior = edge_roles.get(key)
+            if prior is not None and prior != name:
+                # two layers claim the same edge: keep the diagonal role,
+                # since that is the one the quad merge depends on
+                if not is_diag:
+                    continue
             edge_roles[key] = name
-            if name in diag_set:
+            if is_diag and key not in diagonals:
                 diagonals.append(key)
 
     # Merge each diagonal's two adjacent triangles back into a quad.
@@ -223,6 +286,8 @@ def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
         leftover_triangles=len(tris) - len(consumed),
         edge_roles=edge_roles,
         units=str(model.Settings.ModelUnitSystem).split(".")[-1],
+        n_lines_off_mesh=n_off_mesh,
+        mesh_layer=chosen_layer,
     )
 
 
