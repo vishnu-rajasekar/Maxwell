@@ -10,3 +10,7 @@ __pycache__/
 *[planarized*.3dm
 runs/**/*.npy
 runs/**/*.log
+
+# Rhino writes a .rhl lock file beside any open .3dm and removes it on close.
+# Tracking it makes every open/close of a test model show up as a change.
+*.rhl
