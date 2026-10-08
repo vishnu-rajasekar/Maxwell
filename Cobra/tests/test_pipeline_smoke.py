@@ -143,6 +143,178 @@ def test_add_strip_produces_valid_quad_mesh():
     _assert_valid_quad_mesh(result)
     assert len(result.F) > n_faces_before
     assert result.source.startswith("seed_grid->strip_add:")
+    lengths = np.linalg.norm(
+        result.V[result.F[:, [1, 2, 3, 0]]] - result.V[result.F], axis=2)
+    assert lengths.min() > 1e-9
+
+
+def _newell_z(topo):
+    """z of each face's Newell normal; the seed grid is a graph over xy wound
+    counter-clockwise, so every face of a correctly oriented result has z > 0."""
+    out = []
+    for f in topo.F:
+        p = topo.V[f]
+        out.append(sum(np.cross(p[k], p[(k + 1) % len(f)]) for k in range(len(f)))[2])
+    return np.array(out)
+
+
+def _directed_edge_conflicts(topo):
+    """Directed half-edges used by two faces: zero for consistent winding."""
+    from collections import Counter
+    he = Counter((int(f[k]), int(f[(k + 1) % len(f)])) for f in topo.F for k in range(len(f)))
+    return sum(1 for c in he.values() if c > 1)
+
+
+def _geometry_signature(topo):
+    """Order-independent face signature: centroid, Newell normal (so winding
+    counts) and sorted side lengths."""
+    sig = []
+    for f in topo.F:
+        p = topo.V[f]
+        n = sum(np.cross(p[k], p[(k + 1) % len(f)]) for k in range(len(f)))
+        sides = np.sort(np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1))
+        sig.append(tuple(np.round(np.r_[p.mean(axis=0), n, sides], 9)))
+    return sorted(sig)
+
+
+CLOSED_LOOP = [5, 6, 10, 9, 5]     # around the centre face of a 4 x 4 seed
+
+
+@_needs_compas_quad
+def test_closed_loop_strip_keeps_positive_face_orientation():
+    """Regression: the closing face of a closed loop came back wound
+    backwards (Newell z = -0.216 on this case) and the repeated first vertex
+    was opened twice with different tangents."""
+    topo = seed_from_grid(saddle_surface(), nu=4, nv=4)
+    result = add_strip(topo, list(CLOSED_LOOP))
+    _assert_valid_quad_mesh(result)
+    assert (_newell_z(result) > 0).all()
+    assert _directed_edge_conflicts(result) == 0
+
+
+@_needs_compas_quad
+def test_closed_loop_strip_is_invariant_to_its_starting_vertex():
+    topo = seed_from_grid(saddle_surface(), nu=4, nv=4)
+    loop = CLOSED_LOOP[:-1]
+    reference = _geometry_signature(add_strip(topo, list(CLOSED_LOOP)))
+    for shift in range(1, len(loop)):
+        rotated = loop[shift:] + loop[:shift]
+        assert _geometry_signature(add_strip(topo, rotated + rotated[:1])) == reference
+
+
+@_needs_compas_quad
+def test_open_strip_keeps_positive_face_orientation():
+    topo = seed_from_grid(saddle_surface(), nu=4, nv=4)
+    for path in ([1, 5, 9, 13], [4, 5, 6, 7]):
+        result = add_strip(topo, list(path))
+        assert (_newell_z(result) > 0).all()
+        assert _directed_edge_conflicts(result) == 0
+
+
+def _remapped_seed(column_x):
+    """4 x 4 seed flattened to z = 0 with its columns moved to column_x,
+    giving locally tiny cells next to normal ones."""
+    from facade_copilot.topology import CoarseQuadTopology
+    seed = seed_from_grid(saddle_surface(), nu=4, nv=4)
+    xs = np.unique(np.round(seed.V[:, 0], 12))
+    remap = dict(zip(xs, column_x))
+    V = seed.V.copy()
+    V[:, 0] = [remap[round(v, 12)] for v in V[:, 0]]
+    V[:, 2] = 0.0
+    return CoarseQuadTopology(V=V, F=seed.F.copy(), source="nonuniform_seed")
+
+
+@_needs_compas_quad
+def test_strip_opening_respects_local_clearance_on_nonuniform_grid():
+    """Regression (Codex): a single global opening width (0.35 x median edge)
+    pushed the duplicates of the x = 0.01 column past the x = 0 column and
+    inverted three faces (min Newell z = -0.142). The input and the unopened
+    grammar have none."""
+    topo = _remapped_seed([0.0, 0.01, 1.0, 2.0])
+    assert (_newell_z(topo) > 0).all()
+    result = add_strip(topo, [4, 5, 6, 7])
+    _assert_valid_quad_mesh(result)
+    assert (_newell_z(result) > 0).all()
+    assert _directed_edge_conflicts(result) == 0
+    lengths = np.linalg.norm(result.V[result.F[:, [1, 2, 3, 0]]] - result.V[result.F], axis=2)
+    assert lengths.min() > 1e-9                  # opened, not left at zero width
+
+
+@_needs_compas_quad
+def test_strip_opening_stays_oriented_across_nonuniform_spacings():
+    for column_x in ([0, .01, 1, 2], [0, 1, 1.01, 2], [0, .5, .51, .52], [0, .001, .002, 3]):
+        topo = _remapped_seed(column_x)
+        for path in ([4, 5, 6, 7], [8, 9, 10, 11], [1, 5, 9, 13], [2, 6, 10, 14], [5, 6, 10, 9, 5]):
+            result = add_strip(topo, list(path))
+            assert (_newell_z(result) > 0).all(), (column_x, path)
+            assert _directed_edge_conflicts(result) == 0, (column_x, path)
+
+
+def _grid_seed(column_x, row_y):
+    from facade_copilot.topology import CoarseQuadTopology
+    seed = seed_from_grid(saddle_surface(), nu=4, nv=4)
+    xs = np.unique(np.round(seed.V[:, 0], 12))
+    ys = np.unique(np.round(seed.V[:, 1], 12))
+    V = seed.V.copy()
+    V[:, 0] = [dict(zip(xs, column_x))[round(v, 12)] for v in V[:, 0]]
+    V[:, 1] = [dict(zip(ys, row_y))[round(v, 12)] for v in V[:, 1]]
+    V[:, 2] = 0.0
+    return CoarseQuadTopology(V=V, F=seed.F.copy(), source="grid_seed")
+
+
+def _all_corners_convex(topo):
+    """Every corner turns the same way as its face: convex, not locally
+    folded. Stricter than a positive total Newell normal."""
+    for f in topo.F:
+        p = topo.V[f]
+        n = len(p)
+        ref = sum(np.cross(p[k], p[(k + 1) % n]) for k in range(n))
+        if min(float(np.cross(p[k] - p[k - 1], p[(k + 1) % n] - p[k]) @ ref) for k in range(n)) <= 0:
+            return False
+    return True
+
+
+@_needs_compas_quad
+def test_strip_opening_never_returns_a_concave_or_sliver_quad_on_the_L_path():
+    """Regression (Codex): every Newell z stayed positive while one corner
+    folded (turn -8.5e-6); backtracking then removed the fold only by
+    collapsing the strip to a 6e-6 sliver against a 2.2e-3 input edge. The
+    opening must refuse rather than return either."""
+    from facade_copilot.topology import StripOpeningError
+    topo = _grid_seed([0, 0.0022, 0.0111, 1.615], [0, 0.2131, 0.2155, 0.2695])
+    assert _all_corners_convex(topo)
+    try:
+        result = add_strip(topo, [1, 5, 4])
+    except StripOpeningError:
+        return
+    assert _all_corners_convex(result)
+    lengths = np.linalg.norm(result.V[result.F[:, [1, 2, 3, 0]]] - result.V[result.F], axis=2)
+    assert lengths.min() >= 0.05 * 0.0022
+
+
+@_needs_compas_quad
+def test_strip_opening_invariant_on_random_nonuniform_grids():
+    """Whatever the spacing, add_strip either returns a convex, consistently
+    oriented, opened mesh or raises the typed StripOpeningError."""
+    from facade_copilot.topology import StripOpeningError
+    rng = np.random.default_rng(3)
+    paths = ([4, 5, 6, 7], [1, 5, 9, 13], [5, 6, 10, 9, 5], [1, 5, 4])
+    returned = 0
+    for _ in range(15):
+        cols = list(np.cumsum(np.r_[0, np.exp(rng.uniform(-6, 0, 3))]))
+        rows = list(np.cumsum(np.r_[0, np.exp(rng.uniform(-6, 0, 3))]))
+        topo = _grid_seed(cols, rows)
+        for path in paths:
+            try:
+                result = add_strip(topo, list(path))
+            except StripOpeningError:
+                continue
+            returned += 1
+            assert _all_corners_convex(result), (cols, rows, path)
+            assert (_newell_z(result) > 0).all() and _directed_edge_conflicts(result) == 0
+            lengths = np.linalg.norm(result.V[result.F[:, [1, 2, 3, 0]]] - result.V[result.F], axis=2)
+            assert lengths.min() > 0
+    assert returned > 0                  # the invariant is exercised, not vacuous
 
 
 @_needs_compas_quad

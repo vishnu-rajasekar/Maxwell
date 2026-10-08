@@ -88,6 +88,18 @@ def list_strips(topology: CoarseQuadTopology) -> list:
     return list(cqm.strips())
 
 
+class StripOpeningError(ValueError):
+    """The strip cannot be opened without folding a face or leaving one
+    near-degenerate. Callers that enumerate candidates (curvature_grammar,
+    enumerate_topology_variants) already skip on exceptions."""
+
+
+# Minimum edge of any face touching the opened strip, as a fraction of the
+# shortest input edge at the strip vertex it belongs to. Below this the strip
+# is a sliver that densification would inherit.
+MIN_OPENING_EDGE_FRACTION = 0.05
+
+
 def add_strip(topology: CoarseQuadTopology, polyedge: List[int]) -> CoarseQuadTopology:
     """Insert a new strip parallel to `polyedge` (a path of vertex keys in
     `topology`, e.g. one side of a quad face). Mutates a fresh compas_quad
@@ -96,7 +108,200 @@ def add_strip(topology: CoarseQuadTopology, polyedge: List[int]) -> CoarseQuadTo
     _require_compas_quad()
     from compas_quad.grammar.addition import add_strip as _add_strip
     cqm = _to_coarse_quad_mesh(topology)
-    _add_strip(cqm, list(polyedge))
+    path = list(polyedge)
+    if len(path) < 2:
+        raise ValueError("strip polyedge needs at least two vertices")
+    original = np.asarray(topology.V, dtype=float)
+    lengths = np.linalg.norm(original[topology.F[:, [1, 2, 3, 0]]]
+                             - original[topology.F], axis=2)
+    opening = .35 * float(np.median(lengths[lengths > 1e-12]))
+    # The grammar operation creates the strip at zero width by duplicating
+    # its path. Open those pairs in the local surface tangent plane before
+    # densification, which is the geometric post-process the raw rule omits.
+    _new_strip, old_to_new = _add_strip(cqm, list(path))
+    vertex_normals = np.zeros_like(original)
+    for face in topology.F:
+        points = original[face]
+        normal = np.cross(points[1] - points[0], points[2] - points[0])
+        normal += np.cross(points[2] - points[0], points[3] - points[0])
+        for vertex in face:
+            vertex_normals[int(vertex)] += normal
+    vertex_normals /= np.maximum(
+        np.linalg.norm(vertex_normals, axis=1), 1e-15)[:, None]
+    # A closed polyedge repeats its first vertex at the end. Process each loop
+    # vertex exactly once with CYCLIC neighbours; treating the loop as an open
+    # path visited the repeated vertex twice with different end tangents, so
+    # the second visit overwrote the first and the result depended on which
+    # vertex the loop started from.
+    closed = len(path) > 2 and path[0] == path[-1]
+    loop = path[:-1] if closed else path
+    n_loop = len(loop)
+    # Which duplicate lies on which side is decided by the faces each one is
+    # attached to, not assumed from the grammar's (left, right) labels: the
+    # vendored rule assigns them via sort_faces and gives no orientation
+    # guarantee, and assuming one inverted a face on closed loops.
+    lefts = {old_to_new[k][0] for k in loop if k in old_to_new}
+    rights = {old_to_new[k][1] for k in loop if k in old_to_new}
+    strip_faces = {fkey for fkey in cqm.faces()
+                   if set(cqm.face_vertices(fkey)) & lefts and set(cqm.face_vertices(fkey)) & rights}
+
+    # The vendored rule closes a closed loop with [v1, u1, u2, v2], the reverse
+    # cycle of every other strip face [u1, v1, v2, u2], so one face comes back
+    # wound backwards (4 directed half-edges then appear twice). Re-propagate
+    # a consistent winding from a face the strip never touched, which keeps
+    # the input topology's orientation. Done before positioning so the
+    # orientation checks below test geometry, not winding.
+    untouched = [fkey for fkey in cqm.faces() if fkey not in strip_faces]
+    if untouched:
+        cqm.unify_cycles(root=untouched[0])
+
+    duplicate_of = {}
+    for old_key in loop:
+        if old_key in old_to_new:
+            for key in old_to_new[old_key]:
+                duplicate_of[key] = old_key
+
+    def original_key(key):
+        return duplicate_of.get(key, key)
+
+    def side_points(key):
+        """Vertices of the non-strip faces a duplicate is attached to,
+        excluding duplicates (still at the original position)."""
+        pts = []
+        for fkey in cqm.vertex_faces(key):
+            if fkey in strip_faces:
+                continue
+            for u in cqm.face_vertices(fkey):
+                if u not in duplicate_of:
+                    pts.append(original[original_key(u)])
+        return np.array(pts) if pts else np.zeros((0, 3))
+
+    directions, halves = {}, {}
+    for position, old_key in enumerate(loop):
+        if old_key not in old_to_new:
+            continue
+        if closed:
+            previous = loop[(position - 1) % n_loop]
+            following = loop[(position + 1) % n_loop]
+        else:
+            previous = loop[max(0, position - 1)]
+            following = loop[min(n_loop - 1, position + 1)]
+        tangent = original[following] - original[previous]
+        tangent /= max(np.linalg.norm(tangent), 1e-15)
+        across = np.cross(vertex_normals[old_key], tangent)
+        across /= max(np.linalg.norm(across), 1e-15)
+        left, right = old_to_new[old_key]
+        # move each duplicate towards the side its own faces lie on
+        here = original[old_key]
+        pl, pr = side_points(left), side_points(right)
+        s_left = float(((pl - here) @ across).mean()) if len(pl) else 0.0
+        s_right = float(((pr - here) @ across).mean()) if len(pr) else 0.0
+        sign_left = -1.0 if s_left <= s_right else 1.0
+        for key, sign, pts in ((left, sign_left, pl), (right, -sign_left, pr)):
+            direction = sign * across
+            # Local clearance: a single global width (0.35 x median edge) can
+            # exceed the distance to the next vertex across the strip where
+            # cells are locally small, pushing the duplicate past it and
+            # folding the faces in between. Cap by the nearest vertex on
+            # this duplicate's own side, measured across the strip.
+            reach = (pts - here) @ direction if len(pts) else np.zeros(0)
+            reach = reach[reach > 1e-12]
+            half = .5 * opening
+            if reach.size:
+                half = min(half, .35 * float(reach.min()))
+            directions[key] = direction
+            halves[key] = half
+
+    reference = {}
+    for fkey in cqm.faces():
+        ns = [vertex_normals[original_key(u)] for u in cqm.face_vertices(fkey)]
+        reference[fkey] = np.sum(ns, axis=0)
+
+    def place():
+        for key, direction in directions.items():
+            xyz = original[duplicate_of[key]] + halves[key] * direction
+            cqm.vertex[key]["x"], cqm.vertex[key]["y"], cqm.vertex[key]["z"] = xyz
+
+    def corner_turns(p, normal):
+        """Signed turn at every corner, projected on the face's reference
+        normal. All positive = convex and consistently oriented."""
+        n = len(p)
+        return np.array([float(np.cross(p[k] - p[k - 1], p[(k + 1) % n] - p[k]) @ normal)
+                         for k in range(n)])
+
+    def bad_faces():
+        """Faces touching a moved vertex that are inverted, degenerate, or
+        locally folded. Checked on every face, so the guarantee does not rest
+        on the clearance heuristic above.
+
+        The total Newell normal alone is not enough: a quad can keep a
+        positive overall orientation and area while one corner folds inward
+        (Codex reproduced corner turn -8.5e-6 with every Newell z positive).
+        So every corner's turn is checked too. A corner that was already
+        non-convex in the INPUT is exempt: zero width reproduces the input,
+        so penalising it could never be satisfied by backtracking."""
+        bad = []
+        moved = set(directions)
+        for fkey in cqm.faces():
+            vs = cqm.face_vertices(fkey)
+            if not moved.intersection(vs):
+                continue
+            p = np.array([cqm.vertex_coordinates(u) for u in vs])
+            newell = sum(np.cross(p[k], p[(k + 1) % len(p)]) for k in range(len(p)))
+            scale = max(np.linalg.norm(p - p.mean(axis=0), axis=1).max(), 1e-15)
+            area = .5 * np.linalg.norm(newell)
+            ref = reference[fkey] / max(np.linalg.norm(reference[fkey]), 1e-15)
+            if float(newell @ ref) <= 0 or area <= 1e-12 * scale * scale:
+                bad.append(fkey)
+                continue
+            turns = corner_turns(p, ref)
+            folded = turns <= 1e-12 * scale * scale
+            if folded.any() and fkey not in strip_faces:
+                p0 = np.array([original[original_key(u)] for u in vs])
+                input_turns = corner_turns(p0, ref)
+                folded &= input_turns > 1e-12 * scale * scale
+            if folded.any():
+                bad.append(fkey)
+        return bad
+
+    # Backtrack: halve the opening at the offending vertices until every face
+    # is consistently oriented and nondegenerate. Zero width is the valid
+    # unopened limit (the input orientation), so halving terminates.
+    place()
+    for _ in range(60):
+        bad = bad_faces()
+        if not bad:
+            break
+        for fkey in bad:
+            for u in cqm.face_vertices(fkey):
+                if u in halves:
+                    halves[u] *= .5
+        place()
+    else:
+        raise StripOpeningError("strip opening could not be made valid by backtracking")
+
+    # Backtracking resolves folds by narrowing the strip, which can succeed
+    # only by collapsing it to a sliver (Codex's L-path case: min edge 6e-6
+    # against an input minimum of 2.2e-3). Reject that rather than return
+    # near-degenerate geometry.
+    local_scale = {}
+    for old_key in loop:
+        incident = [np.linalg.norm(original[old_key] - original[o])
+                    for face in topology.F for k, v in enumerate(face) if int(v) == old_key
+                    for o in (int(face[k - 1]), int(face[(k + 1) % len(face)]))]
+        local_scale[old_key] = min(incident) if incident else 0.0
+    moved = set(directions)
+    for fkey in cqm.faces():
+        vs = cqm.face_vertices(fkey)
+        if not moved.intersection(vs):
+            continue
+        scales = [local_scale[duplicate_of[u]] for u in vs if u in duplicate_of]
+        floor = MIN_OPENING_EDGE_FRACTION * min(scales)
+        pts = np.array([cqm.vertex_coordinates(u) for u in vs])
+        if np.linalg.norm(np.roll(pts, -1, axis=0) - pts, axis=1).min() < floor:
+            raise StripOpeningError(
+                "strip can only be opened as a near-degenerate sliver here: a face "
+                f"edge falls below {MIN_OPENING_EDGE_FRACTION:g} x the local input edge")
     V, F = cqm.to_vertices_and_faces()
     return CoarseQuadTopology(V=np.array(V), F=np.array(F),
                                source=f"{topology.source}->strip_add:{list(polyedge)}")
