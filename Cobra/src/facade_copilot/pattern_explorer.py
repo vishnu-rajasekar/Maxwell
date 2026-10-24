@@ -288,6 +288,38 @@ def _score_mesh(solved: QuadMesh, target_surface: MeshSurface,
     return metrics
 
 
+BOUNDARY_MODES = ("glide", "fixed", "free")
+
+
+def planarize_mesh(seed_mesh: QuadMesh, target_surface: MeshSurface,
+                   boundary_segments: np.ndarray, edge_target_weight: float,
+                   config: PatternSearchConfig, boundary_mode: str = "glide",
+                   record_iterates: bool = False):
+    """Run the guided projection on one oriented mesh. Returns
+    `(solver, V)`: the solver's `history` (and, if requested, `iterates`)
+    describe the run, and `V` is the final vertex array.
+
+    `boundary_mode` is the GEOMETRIC constraint on boundary vertices during
+    planarization -- `glide` along the original outline, `fixed` in place, or
+    `free` -- and is unrelated to structural supports."""
+    if boundary_mode not in BOUNDARY_MODES:
+        raise ValueError(f"boundary_mode must be one of {BOUNDARY_MODES}, got {boundary_mode!r}")
+    gp_config = GPConfig(
+        max_iters=config.planarize_iters,
+        w_proximity=config.proximity_weight,
+        eps_fair=config.fairness_weight,
+        w_edge_length=1.0,
+        w_edge_target=float(edge_target_weight),
+        w_boundary=1.0 if boundary_mode == "glide" else 0.0,
+    )
+    solver = GuidedProjection(
+        seed_mesh, target_surface, gp_config,
+        boundary_segments=boundary_segments if boundary_mode == "glide" else None,
+        fixed=seed_mesh.boundary if boundary_mode == "fixed" else None)
+    V = solver.solve(seed_mesh.V, record_iterates=record_iterates)
+    return solver, V
+
+
 def evaluate_pattern_candidate(candidate_id: str, seed_mesh: QuadMesh,
                                target_surface: MeshSurface,
                                boundary_segments: np.ndarray,
@@ -297,16 +329,8 @@ def evaluate_pattern_candidate(candidate_id: str, seed_mesh: QuadMesh,
                                section: Section = Section()) -> PatternCandidate:
     """Planarize and score one already-oriented mesh candidate."""
     started = time.perf_counter()
-    gp_config = GPConfig(
-        max_iters=config.planarize_iters,
-        w_proximity=config.proximity_weight,
-        eps_fair=config.fairness_weight,
-        w_edge_length=1.0,
-        w_edge_target=float(edge_target_weight),
-    )
-    solver = GuidedProjection(seed_mesh, target_surface, gp_config,
-                              boundary_segments=boundary_segments)
-    V = solver.solve(seed_mesh.V)
+    solver, V = planarize_mesh(seed_mesh, target_surface, boundary_segments,
+                               edge_target_weight, config, boundary_mode="glide")
     solved = QuadMesh(V, seed_mesh.F, seed_mesh.boundary,
                       seed_mesh.feature, seed_mesh.edges)
     metrics = _score_mesh(

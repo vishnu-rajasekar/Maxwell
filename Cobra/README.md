@@ -1,5 +1,76 @@
 # Facade Copilot — Dynamic Panelization Workflow (MVP)
 
+## Current direction
+
+Cobra is becoming a **guided panelisation explorer**: inspect a supplied
+design, try bounded surface changes while preserving its grid, then offer small
+layout adjustments and topology alternatives. Show actual geometry, failure
+maps and linked trade-off plots—not just a scalar score. The target is one
+computational core used by a web tool, a compact dockable Rhino panel and
+Grasshopper components. These are development targets, not packaged releases.
+
+- [Roadmap](ROADMAP.md#current-strategy--2026-10-19): product modes and P0–P8
+  milestones, including an early visual pilot.
+- [Task queue](TASKS.md#active-queue--2026-10-19): current status and checkpoints.
+- [Next increment](INCREMENT_09_CONSTRAINT_PREFLIGHT.md): reproducible evidence
+  and constraint preflight, **specified but not executed**.
+- [Architecture](ARCHITECTURE.md): actual code paths versus the shared-engine
+  target; surface deformation as a proposed solver variable.
+- [Decision record](DESIGN_DECISIONS.md): reviewed evidence, limitations and
+  corrections to overly broad claims in earlier discussions.
+
+Increment 08's bounded mask repair passed; Increment 07 has a qualified
+current-solver/evidence pass. No full-coverage roof solution is qualified.
+Flat-panel, circular-panel and cold-bent contracts are distinct. A small
+planarity residual alone is not a useful or fabrication-approved design.
+
+## What you can run today
+
+The supplied-grid demo below remains runnable. Its October 9 deployment
+proposal is historical; use the current roadmap for delivery order and
+review status. The legacy browser pipeline and newer method experiments are
+not yet a single shared product path.
+
+**Historical first deployment target (2026-10-09):** Analyze plus Explore in a Rhino
+Script Editor tool packaged through Yak. Accepted Explore outputs must pass
+an independently checked machine-precision planarity contract, panel-validity
+and declared design limits, with structural consequences reported. This is
+not yet achieved by the comparison demo below. The website portfolio follows
+that deployment. See [the release gates](ROADMAP.md#first-deployment-goal--user-decision-2026-10-09).
+
+**The application demo: supplied-grid panelisation comparison.** Give it a
+design surface and its panel grid. It compares the design with a small,
+bounded set of alternatives on:
+- fabrication — per-panel pass/fail against your limits;
+- structure — frame analysis of each candidate's actual geometry, with and
+  without bracing;
+- deviation — how far each candidate moves from the design.
+
+It recommends only feasible candidates, and otherwise reports "no feasible
+candidate was found within this bounded search".
+
+```bash
+PY="$(conda info --base)/envs/facade-copilot/bin/python"
+$PY scripts/run_demo.py              # reference gridshell -> runs/demo_gridshell/ (viewer.html, CSV, .3dm)
+$PY hops/component.py                # Grasshopper: Hops -> http://localhost:5000/cobra_compare
+```
+
+- Instructions, assumptions, expected output and troubleshooting:
+  **[DEMO.md](DEMO.md)**.
+- Specification: [INCREMENT_03_DEMO.md](INCREMENT_03_DEMO.md).
+- Milestones: [ROADMAP.md](ROADMAP.md).
+
+Status: implemented and verified in Python and through the Hops adapter
+over HTTP. Interactive Rhino verification is pending, because Hops isn't
+installed in Rhino on the development machine. The whole increment is
+awaiting independent review. Demo-preset fabrication limits, sections,
+loads and supports are **assumed** values and are labelled as such in
+every result.
+
+The rest of this README describes the original research pipeline and
+experiments, which are kept for reference.
+
+
 ## What this is
 
 A frontend-agnostic backend implementing the closed loop:

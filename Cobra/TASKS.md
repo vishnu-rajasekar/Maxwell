@@ -1,5 +1,86 @@
 # TASKS.md — Facade Copilot
 
+## Active queue — 2026-10-19
+
+The [current roadmap](ROADMAP.md#current-strategy--2026-10-19) is the product
+strategy: coupled geometry optimisation; **surface adjustment before small
+layout changes before topology alternatives**; one core for web, Rhino and
+Grasshopper; learning only against a measured baseline. This section is the
+source of truth for execution order. Historical “next” instructions below do
+not authorize work.
+
+| Item | Status | Next action / exit |
+|---|---|---|
+| Increment 08 proximity-mask repair | **A / PASS, bounded**, review log 2026-10-18 | Closed. Four roof configurations still fail; no accepted roof is implied. |
+| Increment 07 current solver/evidence | **Qualified PASS**, [review 2026-10-19](REVIEW_INCREMENT_07.md) | Reproduced controls may be used with stated limits; H2d historical provenance remains incomplete and no full-coverage roof is qualified. |
+| Increment 03 integration/export and earlier deployment contracts | **Review debt** | Audit before claiming qualified reuse in the visual pilot; HTTP/scripted checks do not establish interactive installation. |
+| **P0 / Increment 09** | **NEXT — specified, not executed** | [Constraint-and-evidence preflight](INCREMENT_09_CONSTRAINT_PREFLIGHT.md). Freeze reproducible cases, measurements and one constrained-solver proposal; no production numerical change. Stop for review. |
+| P1 | Planned; requires P0 pass and approved bounded implementation spec | Constraint-aware solver, preserving the old path and its controls. |
+| P2 | Planned; requires P1 | Surface-first, fixed-connectivity/fixed-UV study with immutable reference. |
+| P3 | Planned; depends on qualified Analyze/Shape path | Shared visual pilot, actual solves through browser/Rhino/GH adapters. |
+| P4–P6 | Later, separate checkpoints | Modest layout changes; actual field integration; grammar/density search. |
+| P7–P8 | Conditional | Release supported workflows; add learning only for measured benefit. |
+
+This documentation update specifies work; it does not execute P0, authorize
+a full-roof search or install dependencies. The current handoff is synchronized
+in [the repository handoff](../.agents/maxwell-cai-handoff.md). Preserve the
+existing implementer/reviewer separation and Class A/B/C definitions below.
+
+### Per-increment execution checklist
+
+- [ ] Freeze the user capability, permitted changes, input/code identity,
+      units, constraint contract, baseline, run budget and negative-result
+      decision before new solves.
+- [ ] Keep the original reference and baseline; create a new evidence folder.
+- [ ] Implement only the bounded task; label proposed APIs and missing inputs.
+- [ ] Run the canonical suite with the absolute interpreter, plus the named
+      task-specific checks and geometry/export replay.
+- [ ] Show geometry and linked metrics, including failures and coverage.
+- [ ] Obtain an independent verdict against the frozen criteria. At most two
+      bounded repairs; architecture conflicts or further failure return to
+      the user. A negative scientific result can still be a correctly executed
+      experiment, but is not a positive product capability.
+- [ ] Update this status, the handoff and the evidence record before advancing.
+
+Canonical check, from `Cobra/`:
+
+```sh
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -m pytest tests/ -v
+```
+
+## Historical task record
+
+The entries below preserve past work and proposals. In particular, the old
+Task 3c “genuine topological limit” inference is withdrawn by the Increment 07
+review: failed configurations do not prove layout infeasibility. No historical
+install command, gate relaxation or topology proposal is current authority.
+
+> **Historical direction, 2026-10-10:** develop robust Explore methods through
+> bounded, evidence-led comparisons, then expose validated alternatives as
+> interactive design choices. [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
+> defines the decision records and first zone-B comparison;
+> [TOPOLOGY_OPTIONS.md](TOPOLOGY_OPTIONS.md) lists the unselected hypotheses.
+> Increment 07 and earlier pending implementation checkpoints still require
+> manual review. Packaging is paused. The status paragraphs below are
+> historical; they do not override this direction or authorize later work.
+
+> **First deployment goal, 2026-10-09:** Analyze and Explore via Rhino
+> Script Editor/Yak, with machine-precision planarity required for every
+> accepted Explore result alongside validity and declared design limits.
+> Portfolio presentation follows deployment. The ordered release gates in
+> [ROADMAP.md](ROADMAP.md) govern next steps. Increment 03's repair is still
+> awaiting manual review; this new goal does not retroactively change its spec.
+
+> **Historical active work: [INCREMENT_03_DEMO.md](INCREMENT_03_DEMO.md)** — the
+> application demo, supplied-grid comparison (roadmap milestone A),
+> awaiting independent review. Milestones and exit gates:
+> **[ROADMAP.md](ROADMAP.md)**. How to run it: [DEMO.md](DEMO.md).
+>
+> Everything below is the historical task record. Its experiments and their
+> conclusions stand, including Increment 01 (negative terminal-output
+> result) and Increment 02 (retention). The roadmap supersedes the
+> research-first ordering below.
+
 ## Pacing note (read this first)
 
 This is deliberately NOT written as an unattended overnight batch plan.

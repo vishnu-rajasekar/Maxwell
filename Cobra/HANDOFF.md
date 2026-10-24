@@ -1,0 +1,268 @@
+# Cobra — start here (handoff, 2026-10-24)
+
+Read this page first in a new session. It links to the canonical documents
+rather than repeating them, and it records the only copies of evidence that
+used to live in a temporary scratchpad.
+
+## 1. Read in this order (about 15 minutes)
+
+1. **This page.**
+2. [`../.agents/maxwell-cai-handoff.md`](../.agents/maxwell-cai-handoff.md) —
+   the current section only. It describes the active task.
+3. [`TASKS.md`](TASKS.md) — the active queue, which is the source of truth for
+   order.
+4. [`INCREMENT_09_CONSTRAINT_PREFLIGHT.md`](INCREMENT_09_CONSTRAINT_PREFLIGHT.md)
+   — the next task (P0, Class B). It is specified but not executed.
+5. [`ROADMAP.md`](ROADMAP.md) — "Current strategy" only.
+6. [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — the strategy evidence audit.
+7. If you need the history: `REVIEW_INCREMENT_07.md` (Codex, qualified PASS),
+   `REVIEW_INCREMENT_07_SUBAGENTS.md` (Claude findings), and
+   `INCREMENT_08_BOUNDARY_2X2.md`.
+
+## 2. Where the project stands
+
+| Area | Status |
+|---|---|
+| Solver (`planarize/tang_hybrid.py`) | Reaches planarity 1e-15 on controls. The equations are verified against finite differences. |
+| Full-roof panelisation | **Not achieved.** No roof run has passed the pre-registered gates. |
+| Increment 07 | Codex: qualified PASS for the solver and bounded evidence. The roof experiment is negative. |
+| Increment 08 | 0/4. Repair round 1 passed (A / PASS, 2026-10-18). |
+| User-facing tool (Analyze/Explore through the CLI, Hops and Rhino) | Runs, but uses the **older planariser**, not `tang_hybrid`. It has a false-recommendation defect (§4). |
+| Next | Codex review of the D3/D4 repair ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)), then the Increment 09 preflight. Each stops for review and does not proceed automatically. |
+| Product direction | A constraint-first panelisation explorer, with a web tool, a dockable Rhino panel and Grasshopper components sharing one core. Details are in the ROADMAP. |
+
+## 3. Seven lessons that decide success
+
+These are the conclusions most likely to change outcomes. The evidence for
+each is in §5 or in the linked documents.
+
+1. **The layout decides feasibility; the optimiser doesn't.**
+   - Flat quads need a conjugate net.
+   - A conjugate-aligned grid is planar with 0 mm deviation from the start.
+   - A misaligned grid can only become planar by leaving the surface,
+     shrinking, or collapsing panels.
+2. **Gauss-Newton is the right engine. Don't replace it with gradient
+   descent, Adam or a neural network.**
+   - On identical equations it reached 1e-10 in 4 iterations. L-BFGS needed
+     about 7,400 iterations. Adam and plain gradient descent never got there.
+   - Learning belongs in layout and field prediction, warm starts, and
+     surrogates for exploration, and always behind the solver.
+3. **Panel validity must be a hard constraint, not a reject-and-shorten
+   check.**
+   - Without validity limits, every optimiser "solves" planarity by
+     collapsing panels: 62 of 88 had an edge under 0.75 m.
+   - With the current check, the solver stops at the first active limit:
+     every remeshed roof was blocked within 3–5 iterations.
+   - Increment 09 / P1 exists to fix this.
+4. **Topology from a field beats regular grids on coverage, but the field
+   must be close to conjugate.**
+   - Rhino QuadRemesh meshes kept 99% of the roof area (Increments 07–08 lost
+     22–34%).
+   - But their panels started twisted by 4–5% of the diagonal.
+   - Guiding QuadRemesh with principal lines made it worse (slivers, 23
+     irregular vertices).
+   - A conjugate-field-to-mesh step does not exist in Cobra yet.
+5. **Check winding before every solve.** Every QuadRemesh output was wound
+   against the NURBS normal. With reversed winding, `solve_hybrid` marks every
+   panel invalid, which silently disables its validity guard. This is Finding 1
+   of the subagent review and is not yet fixed in code.
+6. **"Not assessed" must never count as feasible.** The user tool recommended
+   a flattened roof with 4.3 m of deviation as FEASIBLE (§5.1). Every gate
+   without a limit has to block a recommendation, or a default limit is
+   needed.
+7. **Process failures cost more than technical ones.** Earlier increments:
+   - changed gates after seeing results;
+   - ran unbudgeted solves;
+   - never measured coverage;
+   - overstated headlines.
+
+   Freeze the criteria and budget before running. Record source hashes, keep
+   negative results, and test the tool as a user before claiming progress.
+
+## 4. Known defects and gaps
+
+| # | Defect | Where | Planned in |
+|---|---|---|---|
+| D1 | Validity line search only shortens the step, then stops ("blocked by validity"). | `src/facade_copilot/planarize/tang_hybrid.py:328-341` | Increment 09 / P1 |
+| D2 | The final hard-only stage drops proximity and outline rows, so surface and outline conformity isn't enforced at the end. | `tang_hybrid.py:304-324` (`w_scale < 1e-3`) | Increment 09 / P1 |
+| D3 | Winding: `Nref` is signed to the surface normal, but validity tests winding. A reversed seed is "all invalid" and the guard is disabled. | `tang_hybrid.py:174`, `planarity.py` `shape_state` | **Repaired 2026-10-24, awaiting Codex review** ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)) |
+| D4 | Workflow "not_assessed" deviation gates still allow FEASIBLE / Recommended. | `src/facade_copilot/workflow/evaluate.py:210-227` | **Repaired 2026-10-24, awaiting Codex review** ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)) |
+| D5 | The user-facing Explore path doesn't use `tang_hybrid`. | `workflow/run.py` (old planariser) vs `explore/methods.py` | P3 integration |
+| D6 | `tang_hybrid` is quad-only. Triangles in remeshes can't be solved. | — | Separate panel-family increment |
+| D7 | A raw traceback appears when a search exceeds `max_candidates`. | `workflow/inputs.py:142` | Minor |
+| D8 | Tests are thin: 9 of 13 single-line solver mutants survive (subagent review). | `tests/` | Alongside P1 |
+
+## 5. Recovered session evidence (2026-10-19)
+
+The session scratchpad was cleared. On 2026-10-24 its scripts were recovered
+from the session transcript, and its meshes from Rhino's autosave. **Everything
+here is exploratory:** not pre-registered, not reviewed, and not acceptance
+evidence. Roof-derived files come from private Gensler geometry. Keep them
+local and never publish them.
+
+**Evidence folder:** `runs/exploratory_2026-10-19/`
+
+| File | What it is |
+|---|---|
+| `session_results.json` | All measured numbers from the session, with their caveats. |
+| `quadremesh_recovered.json` | The six Rhino QuadRemesh outputs exactly as produced (mm, faces **not** reoriented). Seed planarity matches the session to 15 significant figures. |
+| `session_fields_and_remeshes.3dm` | The Rhino document: the roof, the 10 field layers, singular points, the curvature map, and the remeshes. It is in metres. |
+| `results2.json`, `optim_regenerated.log` | The optimiser probe, regenerated. The geometry is deterministic; timings depend on the machine. |
+| `recovery_log.txt` | Recovery steps and checks. |
+
+**Scripts:** `scripts/exploratory/`. Each has a header recording its
+recovery. They were recovered verbatim, with the scratch paths redirected to
+the evidence folder.
+
+| Script | Purpose | How to run |
+|---|---|---|
+| `uat_make_models.py` | Stand-in user models A–E (.3dm) | `$PY scripts/exploratory/uat_make_models.py <outdir>` |
+| `uat_viz_flatten.py` | GIF of the false "Recommended" flattened roof | Needs the demo output folder |
+| `fields_compute.py` | 10 direction fields as evenly spaced streamlines, plus umbilics and cross-field singularities | `$PY … <BaseSrf.3dm> <out.json> 3000` (about 2 minutes) |
+| `fields_curvature_map.py` | Gaussian-curvature colour mesh | `$PY … <BaseSrf.3dm> <out.json>` |
+| `rhino_draw_fields.py`, `rhino_capture_fields.py`, `rhino_draw_result.py` | Draw, capture and colour results inside Rhino | `exec(open(path).read(), globals())` through the Rhino MCP |
+| `remesh_tang_probe.py` | Remesh, reorient, extract polylines, then `solve_hybrid` and Increment 08 measures | `$PY … runs/exploratory_2026-10-19 QR_uniform` |
+| `optim_compare.py`, `optim_compare2.py` | Gauss-Newton vs L-BFGS vs Adam vs gradient descent, plus the collapse demonstration | Run from the evidence folder with `PYTHONPATH=scripts/exploratory` |
+
+Increment 09 lists the scratch paths as its intake (§A). Use the files above
+instead. Replaying the remesh solves belongs to Increment 09's budget of 3
+remesh replays. They were not rerun during this handoff.
+
+### 5.1 Results worth remembering
+
+- **User test.**
+  - The demo and the Hops adapter reproduce.
+  - Units, reversed winding (in the workflow path) and edge limits all behave
+    correctly.
+  - The flattened-roof false recommendation is D4.
+- **Roof facts.**
+  - Area 2,435 m².
+  - About 80% of sampled points are anticlastic.
+  - 14 clear umbilics, clustered at the narrow end. Another 23 weak
+    detections in near-flat areas may be numerical.
+- **Remesh plus Tang:**
+
+  | Remesh | Quads | Irregular vertices | Planarity, seed → final | Result |
+  |---|---|---|---|---|
+  | Uniform | 312 | 8 | 5.5e-2 → 4.7e-2 | Blocked by validity |
+  | Dense | 526 | 14 | 4.3e-2 → 4.2e-2 | Blocked by validity |
+  | Principal-guided | 296 | 23 | 4.8e-2 → 4.7e-2 | Blocked; seed already had 17 invalid panels |
+
+  Area kept was 0.99 or more in all three.
+
+## 6. Rules that always apply
+
+These are condensed; the full text is in `AGENTS.md`, `CLAUDE.md` and the
+handoff.
+
+- **Version control and installs:** no commit, push, PR, dependency install,
+  network access, or weakening of tests or tolerances without explicit
+  approval.
+- **Preserve existing work:** keep pre-existing and unrelated changes, and
+  never overwrite historical evidence.
+- **Review gates:**
+  - Class B work does not advance until Codex records a passing checkpoint.
+  - Claude self-review is not independent review.
+  - At most two repair rounds per failed review.
+- **Criteria:** don't silently relax acceptance criteria. Pre-register gates
+  and budgets.
+- **Private geometry:** `tests/rhino/BaseSrf.3dm` and the gridshell model are
+  private. Use stand-ins for anything public, and ask before any upload or
+  publication.
+- **Design changes:** no topology change without design approval, and
+  placeholder values stay labelled as assumed.
+
+## 7. Environment and tools
+
+- **Interpreter:** `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`.
+- **Test suite** (run from `Cobra/`): `"$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -v`.
+  255 passed on 2026-10-21; 267 with the pending D3/D4 repair (2026-10-24).
+- **Rhino 8.15 MCP** (`http://localhost:10500`):
+  - Rhino's Python is 3.9.10, with numpy 1.26.4 and scipy 1.13.1.
+  - Script **stdout is not returned**. Write results to a file and read it
+    with Bash.
+  - Use `__rhino_doc__`, not `scriptcontext.doc`.
+  - The open document is in metres; Cobra works in mm.
+  - `get_viewport_image` at 900×700 exceeds the tool output limit. Use
+    `ViewCapture` to PNG inside Rhino instead.
+  - Hops is **not installed**.
+- **Useful RhinoCommon calls:**
+  - `Mesh.QuadRemeshBrep(brep, QuadRemeshParameters[, guides])`, with
+    `TargetQuadCount`, `AdaptiveSize`, `GuideCurveInfluence` (0/1/2) and
+    `DetectHardEdges`.
+  - `doc.WriteFile(path, FileWriteOptions)` saves a document copy.
+- **Version control** (user decision, 2026-10-24, replaces the same-day
+  "Cobra-only repository" decision):
+  - **One repository: `maxwell/`.** Cobra is an ordinary folder in it, as one
+    workflow of the facade copilot; Noam is a separate sibling repository.
+    There is no nested repository. The short-lived inner `Cobra/.git`
+    (baseline `4269ff9`) is retired and kept outside the tree at
+    `DEV/cobra-git-backup-2026-10-24`; do not restore it inside `Cobra/`.
+  - The folder is **`Cobra`** (capital C), matching the index. macOS is
+    case-insensitive, so a lowercase `cobra` path works locally but makes git
+    report files under a second, untracked `cobra/` path. Use `Cobra/` in
+    commands and docs.
+  - Remote: `origin` = `github.com/vishnu-rajasekar/Maxwell`. Working branch
+    `cobra-into-maxwell` (from `task2-planarizer-vectorization`), not pushed.
+  - **Not tracked:** `Cobra/tests/rhino/*.3dm`, `Cobra/runs/`, `Cobra/SIGGRAPH/`
+    (via `Cobra/.gitignore`). They stay local. Untracking does not remove the
+    three EOC gridshell `.3dm` files from the history of the already-pushed
+    `origin/task2-planarizer-vectorization` branch — see §8.
+  - **Tracked:** `.agents/` (review log and agent handoff) at the repository
+    root, so review verdicts have a versioned audit trail. `Cobra/.agents/`
+    holds an older (2026-10-04) review log; the root log is current.
+  - The automatic Codex review hook is currently **off**
+    (`.claude/settings.json`: `disableAllHooks: true`), and Claude's settings
+    deny `codex` and subagents. Reviews are started by the user.
+  - One commit per reviewed increment or repair, on a branch; commits,
+    pushes and history rewrites need explicit approval.
+
+## 8. Decisions
+
+**Made by the user on 2026-10-24:**
+- **Repository layout:** Cobra is a folder in the single `maxwell` repository
+  (§7). This replaces the earlier same-day Cobra-only repository.
+- **`.agents/` is tracked**, no longer ignored.
+- **Fix D3 (winding) and D4 (not assessed counts as feasible) before
+  Increment 09.** Implemented and **awaiting Codex review**:
+  [`REPAIR_D3_D4.md`](REPAIR_D3_D4.md) holds the exit criteria (written first)
+  and the implementation return. The changes are deliberately left
+  **uncommitted** in the working tree so the reviewer sees exactly the repair
+  diff: `git diff -- Cobra` plus the one new, untracked file
+  `Cobra/REPAIR_D3_D4.md`. Constraints: D4 changes how new results are reported, not
+  historical verdicts; Increment 09 starts only after a passing review.
+
+**For the reviewer (Codex):** review the D3/D4 diff against
+`REPAIR_D3_D4.md` criteria 1–12, run `.review-test-command` from the
+repository root, and record the verdict in `.agents/review-log.md`.
+
+**Needs the user's attention:**
+- The three private EOC gridshell `.3dm` files are in the history of the
+  pushed branch `origin/task2-planarizer-vectorization` (`origin/main` is
+  clean). If the GitHub repository is public it should be made private.
+  Removing them from history needs `git filter-repo` (an install) and a
+  force-push: the user's decision.
+
+**Still open:**
+1. **The fairness gate for new studies:**
+   - the original 3D kink limit;
+   - the amended geodesic limit;
+   - or both.
+2. **The route from a conjugate field to a quad mesh, later (P5):**
+   - build it in Cobra;
+   - or evaluate libigl, which needs install and network approval, and whose
+     mixed-integer quad meshing depends on GPL code.
+3. Whether the Codex `REVIEW_INCREMENT_07.md` verdict should be formally
+   entered in `.agents/review-log.md`.
+
+## 9. Don't repeat
+
+- Don't run sweeps or "one more setting" after a negative result without a
+  declared budget.
+- Don't report residual reduction as progress. Report qualifying output,
+  coverage and displacement.
+- Don't infer that a field is conjugate from a tool's name or its guide
+  curves.
+- Don't leave evidence in a temporary scratchpad. Write it straight to
+  `runs/<study>/`.
+- Don't publish or send images of the roof without asking.

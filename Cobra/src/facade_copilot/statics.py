@@ -47,6 +47,10 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
 DOF_PER_NODE = 6  # ux uy uz rx ry rz
+# Below this pivot ratio the LU factor is treated as singular: double
+# precision resolves ~1e-16, and a well-posed frame here sits far above it.
+SINGULAR_PIVOT_RATIO = 1e-13
+SOLVE_RESIDUAL_LIMIT = 1e-8
 
 
 @dataclass(frozen=True)
@@ -267,17 +271,36 @@ class FrameModel:
 
         Kff = K[free][:, free].tocsc()
         f = load.ravel()[free]
+        # A singular frame (a mechanism under these supports) does NOT reliably
+        # produce non-finite output: spsolve returned finite garbage for a
+        # frame pinned at one node (max deflection 1.6e16 mm, no warning).
+        # So singularity is tested directly -- LU pivot ratio, then the
+        # residual of the returned solution -- rather than inferred from
+        # non-finite values alone.
         try:
-            u_free = spla.spsolve(Kff, f)
-        except Exception as exc:  # pragma: no cover - solver-dependent
+            lu = spla.splu(Kff)
+        except RuntimeError as exc:
             raise RuntimeError(
-                "frame solve failed -- the structure is probably a mechanism. "
-                "Check mechanism_check(), and note an unbraced quad grid is "
-                "only stable through joint fixity.") from exc
+                "frame solve failed: the stiffness matrix is exactly singular -- "
+                "the frame is a mechanism under this support condition") from exc
+        pivots = np.abs(lu.U.diagonal())
+        if pivots.size and pivots.min() <= SINGULAR_PIVOT_RATIO * pivots.max():
+            raise RuntimeError(
+                f"frame solve failed: stiffness matrix is numerically singular "
+                f"(pivot ratio {pivots.min() / pivots.max():.1e}) -- the frame is a "
+                "mechanism under this support condition")
+        u_free = lu.solve(f)
         if not np.isfinite(u_free).all():
             raise RuntimeError(
                 "frame solve produced non-finite displacements: the structure "
                 "is singular (a mechanism) under this support condition.")
+        f_norm = float(np.linalg.norm(f))
+        if f_norm > 0:
+            rel_residual = float(np.linalg.norm(Kff @ u_free - f)) / f_norm
+            if rel_residual > SOLVE_RESIDUAL_LIMIT:
+                raise RuntimeError(
+                    f"frame solve failed: relative residual {rel_residual:.1e} -- the "
+                    "stiffness system is singular or too ill-conditioned to trust")
 
         u = np.zeros(ndof)
         u[free] = u_free

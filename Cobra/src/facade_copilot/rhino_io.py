@@ -59,6 +59,9 @@ class QuadRecovery:
     n_merged_quads: int = 0              # quads rebuilt from triangle pairs
     leftover_triangles: int = 0          # triangles no diagonal could pair
     edge_roles: Dict[Tuple[int, int], str] = field(default_factory=dict)
+    # the diagonal edges that were merged into quads, as (a, b) vertex pairs:
+    # the bracing members of the as-designed structure
+    diagonal_edges: np.ndarray = field(default_factory=lambda: np.zeros((0, 2), dtype=np.intp))
     units: str = ""
     n_lines_off_mesh: int = 0            # line endpoints that matched no mesh
                                           # vertex within tolerance -- nonzero
@@ -185,29 +188,66 @@ def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
     chosen_layer = layer_path.get(chosen.Attributes.LayerIndex, "")
 
     V = np.array([[p.X, p.Y, p.Z] for p in rh_mesh.Vertices], dtype=float)
-    native_quads, tris = _mesh_faces(rh_mesh)
+    faces = _mesh_face_lists(rh_mesh)
+
+    diag_set = set(diagonal_layers)
+    line_set = set(line_layers) if line_layers is not None else None
+    lines = []
+    for obj in model.Objects:
+        geom = obj.Geometry
+        if not isinstance(geom, rh.LineCurve):
+            continue
+        li = obj.Attributes.LayerIndex
+        if line_set is not None and not _layer_matches(li, line_set):
+            continue
+        a, b = geom.PointAtStart, geom.PointAtEnd
+        lines.append(((a.X, a.Y, a.Z), (b.X, b.Y, b.Z),
+                      layer_leaf.get(li, ""), _layer_matches(li, diag_set)))
+    return recover_quads(
+        V, faces, lines, tolerance=tolerance,
+        units=str(model.Settings.ModelUnitSystem).split(".")[-1],
+        mesh_layer=chosen_layer, source_name=path.name,
+        diagonal_layers=tuple(diagonal_layers))
+
+
+def _mesh_face_lists(rh_mesh) -> List[List[int]]:
+    """Faces of a rhino3dm mesh as index lists: 3 for a triangle, 4 for a quad."""
+    out = []
+    for i in range(len(rh_mesh.Faces)):
+        idx = [int(v) for v in rh_mesh.Faces[i][:4]]
+        out.append(idx[:3] if idx[2] == idx[3] else idx)
+    return out
+
+
+def recover_quads(V: np.ndarray, faces: Sequence[Sequence[int]], lines=(),
+                  tolerance: float = 1e-6, units: str = "",
+                  mesh_layer: str = "", source_name: str = "in-memory",
+                  diagonal_layers: Sequence[str] = ("Diagonals",)) -> QuadRecovery:
+    """Recover the quad design intent from geometry already in memory.
+
+    The file loader and in-memory frontends (Hops) share this function, so
+    both paths give identical results for identical geometry.
+
+    `V` is (n, 3); `faces` holds index lists, 3 for a triangle and 4 for a
+    quad. `lines` holds (start_xyz, end_xyz, role_name, is_diagonal) tuples.
+    A diagonal line splits exactly one quad; the two triangles sharing it are
+    merged back into that quad.
+    """
+    V = np.asarray(V, dtype=float)
+    native_quads = [list(map(int, f)) for f in faces if len(f) == 4]
+    tris = [list(map(int, f)) for f in faces if len(f) == 3]
 
     # Which mesh edges are diagonals? Line curves coincide with mesh edges,
     # so match their endpoints back to vertices rather than trusting order.
-    diag_set = set(diagonal_layers)
-    line_set = set(line_layers) if line_layers is not None else None
     edge_roles: Dict[Tuple[int, int], str] = {}
     diagonals: List[Tuple[int, int]] = []
     n_off_mesh = 0
-    if len(V):
+    if len(V) and len(lines):
         from scipy.spatial import cKDTree
         tree = cKDTree(V)
-        for obj in model.Objects:
-            geom = obj.Geometry
-            if not isinstance(geom, rh.LineCurve):
-                continue
-            li = obj.Attributes.LayerIndex
-            if line_set is not None and not _layer_matches(li, line_set):
-                continue
-            name = layer_leaf.get(li, "")
-            a, b = geom.PointAtStart, geom.PointAtEnd
-            da, ia = tree.query([a.X, a.Y, a.Z])
-            db, ib = tree.query([b.X, b.Y, b.Z])
+        for a, b, name, is_diag in lines:
+            da, ia = tree.query(a)
+            db, ib = tree.query(b)
             # a nearest-point query always returns something; without this
             # bound, lines from other geometry in the file snap onto the
             # mesh and silently overwrite real edge roles
@@ -218,7 +258,6 @@ def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
             if ia == ib:
                 continue
             key = (ia, ib) if ia < ib else (ib, ia)
-            is_diag = _layer_matches(li, diag_set)
             prior = edge_roles.get(key)
             if prior is not None and prior != name:
                 # two layers claim the same edge: keep the diagonal role,
@@ -252,13 +291,13 @@ def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
         merged.append([a, opp1[0], b, opp2[0]])
         consumed.update(adj)
 
-    faces = [list(map(int, q)) for q in native_quads] + merged
-    if not faces:
+    quads = native_quads + merged
+    if not quads:
         raise ValueError(
-            f"{path.name}: no quads found. It has {len(tris)} triangles and "
+            f"{source_name}: no quads found. It has {len(tris)} triangles and "
             f"{len(diagonals)} diagonal edges on layers {tuple(diagonal_layers)} "
             "-- check the layer name.")
-    F = np.array(faces, dtype=np.intp)
+    F = np.array(quads, dtype=np.intp)
 
     mesh = QuadMesh(
         V=V.copy(),
@@ -285,9 +324,11 @@ def load_quad_mesh(path, diagonal_layers: Sequence[str] = ("Diagonals",),
         n_merged_quads=len(merged),
         leftover_triangles=len(tris) - len(consumed),
         edge_roles=edge_roles,
-        units=str(model.Settings.ModelUnitSystem).split(".")[-1],
+        units=units,
         n_lines_off_mesh=n_off_mesh,
-        mesh_layer=chosen_layer,
+        mesh_layer=mesh_layer,
+        diagonal_edges=(np.array([(q[0], q[2]) for q in merged], dtype=np.intp)
+                        if merged else np.zeros((0, 2), dtype=np.intp)),
     )
 
 

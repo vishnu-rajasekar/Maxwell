@@ -336,12 +336,18 @@ class GuidedProjection:
                 r.append(w * (le * le - float(dv @ dv)))
                 row += 1
 
-        # 5. explicitly fixed vertices
+        # 5. explicitly fixed vertices, anchored to where they STARTED. (They
+        #    used to target the current iterate, so "fixed" only damped each
+        #    step and drift accumulated: 1.4 m over 25 iterations on the
+        #    reference gridshell.) solve() also reinstates them exactly after
+        #    each step, so they cannot drift at all.
         if self.fixed.size:
+            anchor = getattr(self, "_fixed_anchor", None)
             for vi in self.fixed:
+                target = V[int(vi)] if anchor is None else anchor[int(vi)]
                 for c in range(3):
                     I.append(row); J.append(3 * int(vi) + c); D.append(1.0)
-                    r.append(float(V[int(vi), c]))
+                    r.append(float(target[c]))
                     row += 1
 
         H = sp.coo_matrix((D, (I, J)), shape=(row, self.nX)).tocsr()
@@ -388,8 +394,15 @@ class GuidedProjection:
                            for e in range(m)))
         return np.asarray(res)
 
-    def solve(self, V0: Optional[np.ndarray] = None) -> np.ndarray:
+    def solve(self, V0: Optional[np.ndarray] = None,
+              record_iterates: bool = False) -> np.ndarray:
+        """Run the guided projection. With `record_iterates`, the vertex
+        positions after every iteration are kept in `self.iterates`, with
+        index 0 the starting geometry. Recording stores copies and does not
+        change the numerics, so iterate k equals a run truncated at
+        max_iters=k (pinned by a test)."""
         self.history = []
+        self.iterates = []
         V = (self.mesh.V if V0 is None else np.asarray(V0, dtype=float)).copy()
         parts = [V.ravel(), self._initial_normals(V).ravel()]
         if self.use_edges:
@@ -397,6 +410,9 @@ class GuidedProjection:
             self._edge_targets = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1)
             parts.append(self._edge_targets.copy())
         X = np.concatenate(parts)
+        self._fixed_anchor = V.copy() if self.fixed.size else None
+        if record_iterates:
+            self.iterates.append(V.copy())
         eps = self.cfg.epsilon
         Ieps = sp.identity(self.nX, format="csr") * (eps ** 2)
 
@@ -417,6 +433,9 @@ class GuidedProjection:
                     f"guided projection diverged at iteration {it}: the "
                     "normal equations became singular")
 
+            if self.fixed.size:
+                for vi in self.fixed:
+                    X_new[3 * int(vi):3 * int(vi) + 3] = self._fixed_anchor[int(vi)]
             step = float(np.abs(X_new[:3 * self.nV] - X[:3 * self.nV]).max())
             X = X_new
             Vc = X[:3 * self.nV].reshape(self.nV, 3)
@@ -424,6 +443,8 @@ class GuidedProjection:
             Nc = Nc / np.maximum(np.linalg.norm(Nc, axis=1), 1e-12)[:, None]
             X[3 * self.nV:3 * self.nV + 3 * self.nF] = Nc.ravel()
 
+            if record_iterates:
+                self.iterates.append(Vc.copy())
             pres = self.planarity_residual(Vc, Nc)
             rec = GPRecord(it, float(pres.max()), float(pres.mean()), step, fair_w)
             self.history.append(rec)
