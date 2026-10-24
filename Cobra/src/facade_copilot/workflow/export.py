@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .evaluate import best_fit_plane
+from .evaluate import best_fit_plane, blocking_text
 from .run import WorkflowResult
 
 OUTLINE_LABEL = ("PROJECTED onto each panel's best-fit plane. Not fabrication-ready: "
@@ -130,8 +130,8 @@ def _status_label(result: WorkflowResult, c) -> str:
     if c.feasible:
         return "feasible"
     if c.candidate_id == result.best_partial:
-        return "best partial (not feasible)"
-    return "not feasible: " + ", ".join(c.gates["failures"])
+        return f"best partial (not feasible: {blocking_text(c.gates)})"
+    return "not feasible: " + blocking_text(c.gates)
 
 
 def _viewer_payload(result: WorkflowResult):
@@ -207,7 +207,8 @@ def bake_3dm(result: WorkflowResult, path, scale_to_m: float) -> None:
     F = result.design.F
     for c in result.candidates:
         label = f"{c.candidate_id} | {_status_label(result, c)} | {c.fabrication['n_pass']}/{c.fabrication['n_panels']} panels"
-        top = layer(label[:120], root, visible=(c.candidate_id in (result.recommended, result.best_partial, "baseline")))
+        # never truncated: the name is the only place the .3dm says why a candidate is not feasible
+        top = layer(label, root, visible=(c.candidate_id in (result.recommended, result.best_partial, "baseline")))
         ok = c.fabrication["passed"]
         if ok.any():
             model.Objects.AddMesh(mesh(c.V_model, F[ok]), attr(layer("Panels passing", top, (40, 150, 90, 255)), "passing"))

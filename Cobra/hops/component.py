@@ -81,6 +81,7 @@ def pipeline_run(surface, nu, nv, sub, sm, q, max_iters):
 
 import json as _json
 
+from facade_copilot.workflow.evaluate import blocking_text
 from facade_copilot.workflow.studies import StudyCache, study_signature
 
 import threading as _threading
@@ -214,7 +215,7 @@ def cobra_compare(mesh, diagonals, reference_meshes, supports, units, settings, 
     status = []
     for k in cands:
         tag = ("RECOMMENDED" if k.candidate_id == result.recommended else
-               "feasible" if k.feasible else "not feasible: " + ",".join(k.gates["failures"]))
+               "feasible" if k.feasible else "not feasible: " + blocking_text(k.gates))
         status.append(f"{k.candidate_id}: {tag} | {k.fabrication['n_pass']}/{k.fabrication['n_panels']} panels")
     summary = result.summary()
     report = _json.dumps(dict(status="computed", study_id=key[:16], outcome=summary["outcome_text"],

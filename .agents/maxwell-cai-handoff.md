@@ -1,16 +1,18 @@
 # maxwell-cai handoff
 
-## Current — Repair D3 + D4: IMPLEMENTED, AWAITING CODEX REVIEW — 2026-10-24
+## Current — Repair D3 + D4: CODEX PASS — 2026-10-24
 
-Spec and exit criteria (written before implementation): `Cobra/REPAIR_D3_D4.md`.
-Implementation return, commands and results: same file, "Implementation return".
-Review against criteria 1–12. Increment 09 does not start until this passes.
+All 12 criteria in `Cobra/REPAIR_D3_D4.md` pass after two bounded repair
+rounds (criterion 9: best-partial viewer label; untruncated `.3dm` layer
+names). 272 tests pass. Verdicts: `.agents/review-log.md`. Increment 09 is the
+next bounded task and has not started.
 
-Repository (user decision 2026-10-24): single `maxwell` repository, `Cobra/`
+Repository (user decisions 2026-10-24): single `maxwell` repository, `Cobra/`
 an ordinary folder (capital C); the inner Cobra repo is retired. `.agents/` is
-now tracked. Private `.3dm`, `runs/` and `SIGGRAPH/` are untracked. The D3/D4
-repair stays uncommitted for review: `git diff -- Cobra` plus the untracked
-`Cobra/REPAIR_D3_D4.md`. Details: `Cobra/HANDOFF.md` §7–§8.
+tracked. Private `.3dm`, `runs/` and `SIGGRAPH/` are untracked and were
+removed from all history; the GitHub repository was recreated (private), so
+all commit hashes changed. No AI attribution lines in commits or PRs.
+Details: `Cobra/HANDOFF.md` §7–§8.
 
 ## Current — Increment 09 constraint preflight: SPECIFIED, NOT EXECUTED — 2026-10-21
 

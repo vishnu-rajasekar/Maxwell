@@ -130,6 +130,9 @@ class HybridResult:
     history: list = field(default_factory=list)   # (it, planarity, circularity, valid)
     termination: str = ""                          # why the loop ended, kept when stop_reason is
                                                    # replaced by "no valid polished iterate"
+    winding_flipped: bool = False                  # seed wound against the surface normal: the
+                                                   # validity reference was flipped to match it
+    winding_disagreeing: int = 0                   # seed faces wound against the majority (invalid)
 
 
 def _init_normals_centres(V, F, Nsurf=None):
@@ -171,7 +174,15 @@ def solve_hybrid(V0, F, polylines, surface_project, config: HybridConfig = None,
     X = np.concatenate([V0.ravel(), N0.ravel(), C0.ravel()])
     p0 = V0[F]
     L = np.maximum(np.linalg.norm(p0[:, 2] - p0[:, 0], axis=1), np.linalg.norm(p0[:, 3] - p0[:, 1], axis=1))
-    Nref = N0.copy()
+    # validity reference: shape_state tests WINDING against Nref, but N0 is signed to the
+    # surface normal. A seed wound against the surface would be all invalid, which turns
+    # the monotone validity guard off. Orient Nref to the majority face winding (Newell);
+    # faces disagreeing with that majority stay invalid, so a fold remains visible.
+    newell = sum(np.cross(p0[:, k], p0[:, (k + 1) % 4]) for k in range(4))
+    agree = np.einsum("ij,ij->i", newell, N0) > 0
+    winding_flipped = bool(2 * agree.sum() < nF)
+    Nref = -N0 if winding_flipped else N0.copy()
+    winding_disagreeing = int(agree.sum()) if winding_flipped else int(nF - agree.sum())
     outline_ids = np.zeros(0, int) if outline_ids is None else np.asarray(outline_ids, int)
     fixed_ids = np.zeros(0, int) if fixed_ids is None else np.asarray(fixed_ids, int)
     free = np.ones(nX, bool)
@@ -359,4 +370,5 @@ def solve_hybrid(V0, F, polylines, surface_project, config: HybridConfig = None,
     termination = reason
     if not np.isfinite(best[0]):
         reason = "no valid polished iterate" if reason != "singular step" else reason
-    return HybridResult(Vout, reason == "converged", it, reason, hist, termination)
+    return HybridResult(Vout, reason == "converged", it, reason, hist, termination,
+                        winding_flipped, winding_disagreeing)

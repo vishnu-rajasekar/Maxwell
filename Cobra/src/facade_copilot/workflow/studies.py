@@ -63,7 +63,14 @@ def study_signature(V, faces, diagonal_lines: Sequence = (), reference=None,
     h.update(b"U" + str(units).strip().lower().encode())
     add("S", np.asarray(support_points, float).reshape(-1, 3) if len(support_points) else np.zeros((0, 3)))
     h.update(b"J" + _canonical_settings(settings).encode())
+    # verdict semantics: bump when gating changes so a saved bundle with an older
+    # verdict is never "reused" for the same inputs (2: REPAIR_D3_D4.md, undeclared
+    # deviation limits block recommendation)
+    h.update(b"G" + str(GATE_SEMANTICS).encode())
     return h.hexdigest()
+
+
+GATE_SEMANTICS = 2
 
 
 class StudyCache:

@@ -142,3 +142,52 @@ def test_malformed_proximity_mask_is_rejected(bad):
     with pytest.raises(ValueError, match="mask"):
         solve_hybrid(V, [[0, 1, 2, 3]], grid_polylines(2, 2), project,
                      HybridConfig(iters_main=1, iters_polish=0, circularity=False, edge_min=0.1), fixed_ids=[0, 1, 2])
+
+
+# --- D3: the validity guard must not depend on the seed's winding (REPAIR_D3_D4.md) ----------
+
+def _lifted_centre_grid():
+    """3x3 vertices over z = 0, centre lifted and shifted; only the centre is free. With a
+    51 degree corner-angle limit the seed is valid and planarity drives a corner below it,
+    so the solve ends blocked by validity (the guard has to act)."""
+    V = np.array([[i, j, 0.0] for i in range(3) for j in range(3)])
+    V[4] += [0.35, 0.3, 0.6]
+    F = np.array([[i * 3 + j, (i + 1) * 3 + j, (i + 1) * 3 + j + 1, i * 3 + j + 1]
+                  for i in range(2) for j in range(2)])
+    return V, F
+
+
+def _guard_solve(V, F, angle_min_deg=51.0):
+    cfg = HybridConfig(iters_main=20, iters_polish=40, circularity=False, edge_min=0.1,
+                       angle_min_deg=angle_min_deg, w_prox=0.0, w_fair=0.0)
+    return solve_hybrid(V, F, grid_polylines(3, 3), _plane_projector(), cfg,
+                        fixed_ids=[0, 1, 2, 3, 5, 6, 7, 8])
+
+
+@pytest.mark.parametrize("angle", [30.0, 51.0])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_validity_guard_holds_for_either_winding(angle, reverse):
+    V, F = _lifted_centre_grid()
+    res = _guard_solve(V, F[:, ::-1] if reverse else F, angle)
+    assert res.winding_flipped is reverse and res.winding_disagreeing == 0
+    assert res.history and all(h[3] for h in res.history)          # valid seed: every iterate valid
+
+
+def test_reversed_winding_reproduces_the_forward_solve():
+    V, F = _lifted_centre_grid()
+    fwd, rev = _guard_solve(V, F), _guard_solve(V, F[:, ::-1])
+    assert fwd.termination == "blocked by validity"                 # the guard acts in this fixture
+    assert (rev.termination, rev.stop_reason, rev.iterations) == (fwd.termination, fwd.stop_reason,
+                                                                   fwd.iterations)
+    np.testing.assert_allclose(rev.V, fwd.V, rtol=0, atol=1e-9)
+
+
+def test_a_single_reversed_face_stays_invalid():
+    from facade_copilot.planarity import shape_state
+    V, F = _lifted_centre_grid()
+    F = F.copy(); F[0] = F[0, ::-1]                                  # one fold against three faces
+    res = _guard_solve(V, F, angle_min_deg=30.0)
+    assert res.winding_flipped is False and res.winding_disagreeing == 1
+    assert not any(h[3] for h in res.history)                       # never reported all valid
+    ok, why = shape_state(V, F, np.tile([0.0, 0, 1], (4, 1)), 0.1, 30.0)
+    assert not ok[0] and why["nonconvex_or_flipped"] == 1

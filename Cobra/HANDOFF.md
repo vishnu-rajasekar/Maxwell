@@ -27,8 +27,9 @@ used to live in a temporary scratchpad.
 | Full-roof panelisation | **Not achieved.** No roof run has passed the pre-registered gates. |
 | Increment 07 | Codex: qualified PASS for the solver and bounded evidence. The roof experiment is negative. |
 | Increment 08 | 0/4. Repair round 1 passed (A / PASS, 2026-10-18). |
-| User-facing tool (Analyze/Explore through the CLI, Hops and Rhino) | Runs, but uses the **older planariser**, not `tang_hybrid`. It has a false-recommendation defect (§4). |
-| Next | Codex review of the D3/D4 repair ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)), then the Increment 09 preflight. Each stops for review and does not proceed automatically. |
+| User-facing tool (Analyze/Explore through the CLI, Hops and Rhino) | Runs, but uses the **older planariser**, not `tang_hybrid` (D5). Without declared deviation limits it now recommends nothing (outcome `limits_not_declared`, D4). |
+| D3/D4 repair | Codex: PASS on all 12 criteria after two repair rounds (2026-10-24, [REPAIR_D3_D4.md](REPAIR_D3_D4.md), `.agents/review-log.md`). |
+| Next | The Increment 09 preflight ([INCREMENT_09_CONSTRAINT_PREFLIGHT.md](INCREMENT_09_CONSTRAINT_PREFLIGHT.md)). It stops for review and does not proceed automatically. |
 | Product direction | A constraint-first panelisation explorer, with a web tool, a dockable Rhino panel and Grasshopper components sharing one core. Details are in the ROADMAP. |
 
 ## 3. Seven lessons that decide success
@@ -85,8 +86,8 @@ each is in §5 or in the linked documents.
 |---|---|---|---|
 | D1 | Validity line search only shortens the step, then stops ("blocked by validity"). | `src/facade_copilot/planarize/tang_hybrid.py:328-341` | Increment 09 / P1 |
 | D2 | The final hard-only stage drops proximity and outline rows, so surface and outline conformity isn't enforced at the end. | `tang_hybrid.py:304-324` (`w_scale < 1e-3`) | Increment 09 / P1 |
-| D3 | Winding: `Nref` is signed to the surface normal, but validity tests winding. A reversed seed is "all invalid" and the guard is disabled. | `tang_hybrid.py:174`, `planarity.py` `shape_state` | **Repaired 2026-10-24, awaiting Codex review** ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)) |
-| D4 | Workflow "not_assessed" deviation gates still allow FEASIBLE / Recommended. | `src/facade_copilot/workflow/evaluate.py:210-227` | **Repaired 2026-10-24, awaiting Codex review** ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)) |
+| D3 | Winding: `Nref` is signed to the surface normal, but validity tests winding. A reversed seed is "all invalid" and the guard is disabled. | `tang_hybrid.py:174`, `planarity.py` `shape_state` | **Fixed 2026-10-24**, Codex PASS ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)) |
+| D4 | Workflow "not_assessed" deviation gates still allow FEASIBLE / Recommended. | `src/facade_copilot/workflow/evaluate.py:210-227` | **Fixed 2026-10-24**, Codex PASS ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)) |
 | D5 | The user-facing Explore path doesn't use `tang_hybrid`. | `workflow/run.py` (old planariser) vs `explore/methods.py` | P3 integration |
 | D6 | `tang_hybrid` is quad-only. Triangles in remeshes can't be solved. | — | Separate panel-family increment |
 | D7 | A raw traceback appears when a search exceeds `max_candidates`. | `workflow/inputs.py:142` | Minor |
@@ -176,7 +177,7 @@ handoff.
 
 - **Interpreter:** `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`.
 - **Test suite** (run from `Cobra/`): `"$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -v`.
-  255 passed on 2026-10-21; 267 with the pending D3/D4 repair (2026-10-24).
+  255 passed on 2026-10-21; 272 with the D3/D4 repair (2026-10-24).
 - **Rhino 8.15 MCP** (`http://localhost:10500`):
   - Rhino's Python is 3.9.10, with numpy 1.26.4 and scipy 1.13.1.
   - Script **stdout is not returned**. Write results to a file and read it
@@ -202,12 +203,20 @@ handoff.
     case-insensitive, so a lowercase `cobra` path works locally but makes git
     report files under a second, untracked `cobra/` path. Use `Cobra/` in
     commands and docs.
-  - Remote: `origin` = `github.com/vishnu-rajasekar/Maxwell`. Working branch
-    `cobra-into-maxwell` (from `task2-planarizer-vectorization`), not pushed.
-  - **Not tracked:** `Cobra/tests/rhino/*.3dm`, `Cobra/runs/`, `Cobra/SIGGRAPH/`
-    (via `Cobra/.gitignore`). They stay local. Untracking does not remove the
-    three EOC gridshell `.3dm` files from the history of the already-pushed
-    `origin/task2-planarizer-vectorization` branch — see §8.
+  - Remote: `origin` = `github.com/vishnu-rajasekar/Maxwell`, **private**.
+    Branches `main`, `task2-planarizer-vectorization` and the working branch
+    `cobra-into-maxwell` are pushed.
+  - **History rewritten 2026-10-24** (user decision, before any public
+    release): every commit had the private `.3dm`/`.rhl` files and `Cobra/runs/`
+    removed, `Co-Authored-By: Claude` / `Claude-Session` lines dropped and the
+    author email corrected; the GitHub repository was deleted and recreated
+    from the clean history. All commit hashes changed, so hashes quoted in
+    older logs (e.g. `6b9949c`, `4269ff9`) no longer exist here. The old
+    history survives only in the local backup above; never push it.
+  - **No AI attribution** in commit messages or PR descriptions (user
+    decision): commits show only the user as author.
+  - **Not tracked:** `Cobra/tests/rhino/*.3dm` and `*.3dmbak`, `Cobra/runs/`,
+    `Cobra/SIGGRAPH/` (via `Cobra/.gitignore`). They stay local.
   - **Tracked:** `.agents/` (review log and agent handoff) at the repository
     root, so review verdicts have a versioned audit trail. `Cobra/.agents/`
     holds an older (2026-10-04) review log; the root log is current.
@@ -224,24 +233,14 @@ handoff.
   (§7). This replaces the earlier same-day Cobra-only repository.
 - **`.agents/` is tracked**, no longer ignored.
 - **Fix D3 (winding) and D4 (not assessed counts as feasible) before
-  Increment 09.** Implemented and **awaiting Codex review**:
-  [`REPAIR_D3_D4.md`](REPAIR_D3_D4.md) holds the exit criteria (written first)
-  and the implementation return. The changes are deliberately left
-  **uncommitted** in the working tree so the reviewer sees exactly the repair
-  diff: `git diff -- Cobra` plus the one new, untracked file
-  `Cobra/REPAIR_D3_D4.md`. Constraints: D4 changes how new results are reported, not
-  historical verdicts; Increment 09 starts only after a passing review.
-
-**For the reviewer (Codex):** review the D3/D4 diff against
-`REPAIR_D3_D4.md` criteria 1–12, run `.review-test-command` from the
-repository root, and record the verdict in `.agents/review-log.md`.
-
-**Needs the user's attention:**
-- The three private EOC gridshell `.3dm` files are in the history of the
-  pushed branch `origin/task2-planarizer-vectorization` (`origin/main` is
-  clean). If the GitHub repository is public it should be made private.
-  Removing them from history needs `git filter-repo` (an install) and a
-  force-push: the user's decision.
+  Increment 09.** Done: Codex PASS on criteria 1–12 after two repair rounds
+  (criterion 9: best-partial viewer label, then untruncated `.3dm` layer
+  names). [`REPAIR_D3_D4.md`](REPAIR_D3_D4.md) holds the criteria (written
+  first), the implementation return and both rounds; verdicts are in
+  `.agents/review-log.md`. D4 changes how new results are reported, not
+  historical verdicts.
+- **Private history removed** and the repository recreated, still private
+  (§7). It goes public only when the user is satisfied with the output.
 
 **Still open:**
 1. **The fairness gate for new studies:**

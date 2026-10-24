@@ -577,3 +577,332 @@ export.py      SHA-256 ea8811a1664d1271df3493f1b9310a01f72a70ce785bcc54eb7df0e8a
 Only this review-log entry was written. Production files, tests, historical
 evidence, repository ownership and settings are unchanged. The next action is
 the bounded criterion-9 repair, not a commit or the next research increment.
+
+
+## 2026-10-24 — D3/D4 re-review against recreated repository HEAD: B / REPAIR REQUIRED
+
+User-directed scope: read `Cobra/HANDOFF.md` §8; review `git diff -- Cobra`
+and the untracked `Cobra/REPAIR_D3_D4.md` against criteria 1–12; run
+`.review-test-command`; use a temporary worktree of HEAD for the pre-repair
+baseline; remove it afterward. No source/test/document edits or commits.
+Stale pushed-history/branch statements in HANDOFF §7–8 were disregarded as
+instructed. No remote or private-history investigation was performed.
+
+Baseline: `75da1df45efb1abc36262852d4d16af5a70d97b8` (HEAD), not retired
+`4269ff9`. The repair still contains the same unresolved criterion-9 issue.
+This is a re-review of the same pending implementation after repository
+recreation, not evidence of another implemented repair round failing.
+
+### Verification performed
+
+- Read the complete Cobra diff, the complete repair specification and its
+  implementation return, local agent instructions and active handoff.
+- Executed the exact non-comment command in `.review-test-command` from
+  Maxwell: `cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q`.
+  Conda base resolved to `/usr/local/Caskroom/miniconda/base`.
+  **267 passed in 52.86 seconds.**
+- Created detached HEAD worktree
+  `/private/tmp/cobra-d3d4-review-jBraQZ/baseline`. Ran all 12 new tests against
+  its pre-repair package while reading the tests from the working tree;
+  no tests were copied or edited. Explicitly imported and checked the baseline
+  package path before pytest collection, avoiding accidental use of the
+  working-tree package. **12 failed, 43 deselected in 2.24 seconds.**
+- These failures are not all behavioral: five D3 tests first fail on missing
+  result fields; one D4 test on a missing field and another on a missing helper.
+  Separate behavioral checks establish that baseline reversed runs record
+  0 valid iterates out of 60, baseline missing-limit gates permit feasibility,
+  and the baseline end-to-end test wrongly recommends a candidate.
+- Compared the same constructed and C2 fixtures in separate processes importing
+  the worktree and working-tree engines. Coordinates, complete histories,
+  termination and iteration counts agree exactly for forward inputs. A
+  supplemental in-memory HEAD-blob check also compared literal `V.tobytes()`:
+  float64 bytes match for both constructed fixtures and C2.
+- Independently exercised missing-both, missing-boundary-only and both-declared
+  workflow cases and inspected the actual viewer payload, not only summary JSON.
+- Verified the temporary worktree was clean, removed it with
+  `git worktree remove`, removed its empty temporary parent, and confirmed
+  `git worktree list` contains only the original Maxwell worktree.
+
+### Verdict per frozen criterion
+
+| # | Verdict | Evidence |
+|---|---|---|
+| 1 | PASS | Forward and reversed valid fixtures retain valid recorded iterates at both 30° and 51°. Reversed baseline behavior independently fails this condition (0/60 valid). |
+| 2 | PASS | At 51°, forward/reversed terminate `blocked by validity` at iteration 14, with maximum coordinate difference 1.9984e-15 m (<1e-9). At 30°, both converge at 22 with difference 6.9500e-13 m. |
+| 3 | PASS | Constructed forward fixtures at 30°/51° and C2 match HEAD exactly in coordinates, histories and termination; iteration counts are respectively 22, 14, 104. Literal float64-byte comparison also passes. |
+| 4 | PASS | Result reports the flip flag and disagreement count; reversed uniform fixtures report `True, 0`; current parameterized tests pass. |
+| 5 | PASS | Mixed-winding test reports one disagreeing face and does not report all-valid; its direct seed check identifies the reversed face. |
+| 6 | PASS | Missing surface, boundary, or both limits returns non-feasible, with unassessed gates separate from failures; all three tests pass and fail behaviorally before repair. |
+| 7 | PASS | Declared-and-met limits permit feasibility; exceeded limits fail. Independent generous-limit workflow recommends the baseline. |
+| 8 | PASS | Existing structural-limit assertions pass: absent structural limit is unassessed and not claimed, without itself blocking geometric eligibility. |
+| 9 | FAIL | Recommendation blocking and `limits_not_declared` work. Best-partial export/viewer label still omits the unassessed gate names, both when one limit and when both limits are missing. |
+| 10 | PASS within observable scope | 582 historical run files retain identical aggregate content/path hash at verification checkpoints. No historical results were rescored or written by this review. Ignored files have no historical Git baseline, so prior filesystem events cannot be certified from the diff. |
+| 11 | PASS | Exact canonical command: 267 tests pass. `git diff --check` also passes. |
+| 12 | PASS within observable scope | No dependency install, network request, commit, Rhino bake or new roof solve; only synthetic checks and the explicitly requested temporary worktree. |
+
+### Findings by severity
+
+**P2 — criterion 9 remains unmet.**
+`Cobra/src/facade_copilot/workflow/export.py:132–133` returns
+`best partial (not feasible)` before `blocking_text` can name the missing
+limits. `_viewer_payload` uses this text without another missing-limit field;
+the export helper also supplies candidate labels in `.3dm` output.
+On the 25-panel synthetic fixture, the best partial is `baseline` and the
+viewer has neither `surface_deviation` nor `boundary_deviation` despite both
+being unassessed. With only the boundary limit missing, that name is still
+absent. Supplying both generous limits correctly recommends the same baseline.
+
+`Cobra/tests/test_workflow.py:339` explicitly exempts best-partial candidates
+from its label assertion. That is why the full suite is green despite the
+frozen criterion failing. This is an explanation/coverage defect, not continued
+false recommendation: the feasibility guard now rejects these candidates.
+
+No additional blocking finding was identified in the scoped diff. The
+`GATE_SEMANTICS` signature change is justified within D4 to prevent an older
+recommendation bundle being reused under new gate semantics. The criterion-3
+comparison remains absent as a permanent repo-owned regression script;
+independent checks above verify this revision, not future changes. Interactive
+Rhino was not exercised because this scope prohibits baking.
+
+### Repair handoff — unchanged criteria, no scope expansion
+
+Include failed/unassessed reasons on the best-partial export label; remove
+the test exemption; test the actual best-partial viewer payload with both
+missing limits and with just one missing limit. Preserve “not feasible” and
+the failed-versus-unassessed distinction. Rerun the canonical suite and return
+for review. Do not start Increment 09, change solver equations/gates, rewrite
+historical evidence or commit as part of this repair.
+
+### Integrity and cleanup record
+
+```text
+git diff -- Cobra SHA-256:
+78ef60432fc4f134294e19f631f74b1525f26f2b8162792c57796f0f4c91d024
+REPAIR_D3_D4.md SHA-256:
+5ca8e942664eff04520513ab313111c0068977c378c10476a98cd36e47085f7d
+582 run files, sorted (relative path, SHA-256) JSON aggregate, unchanged:
+9e08343004cf253813cf8413b4ff93e40dbbaa5083226f2467b3e9d29acfee22
+12 initially changed/untracked files, same aggregate method, unchanged:
+3a66962963fba013b5a1a60d71b5b0da9b8cb4b019a556b8ac31ef1a51f0abac
+```
+
+Only this review-log entry was appended. All source, tests, other documents,
+settings and saved results were preserved. The temporary checkout and its
+empty parent directory are removed; their tracked contents remain recoverable
+from HEAD. No worktree or background review process remains.
+
+
+## 2026-10-24 — D3/D4 repair round 1 re-review: B / REPAIR REQUIRED (criterion 9, .3dm labels)
+
+Scope: the complete current `git diff -- Cobra`, the untracked
+`Cobra/REPAIR_D3_D4.md` including “Repair round 1,” and the preceding HEAD-based
+D3/D4 review. HEAD remains `75da1df45efb1abc36262852d4d16af5a70d97b8`.
+Criteria 1–12 are unchanged. This is the review of the first implemented repair
+round: the earlier best-partial viewer omission is fixed and verified, but
+the explicitly flagged layer-name truncation causes an actual export failure.
+
+### Verification
+
+- Ran the exact `.review-test-command` from Maxwell:
+  `cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q`.
+  **269 passed in 53.42 seconds.**
+- Reviewed the removed best-partial test exemption and both new viewer-payload
+  cases. In a separate process, restored only the previous label behavior in
+  memory: the three affected tests fail (3 failed, 33 deselected, 0.99 seconds).
+  No source or test file was edited for this negative control.
+- Rechecked literal float64-coordinate bytes, complete history and termination
+  against HEAD's solver loaded in memory. Both constructed forward cases
+  (30°, 51°) and C2 match exactly, at 22, 14 and 104 iterations. Solver/evaluate
+  source hashes and their full diff remain unchanged from the preceding
+  worktree-based review; its baseline-winding behavioral evidence still applies.
+- Ran five synthetic workflow cases: both limits missing; only boundary limit
+  missing; fabrication failure with both missing; fabrication plus deflection
+  failure with both missing; both limits declared and generous.
+- For each case, exercised the actual `bake_3dm` file-export function, wrote
+  a synthetic `.3dm` under a new temporary directory, read it with rhino3dm,
+  and inspected its persisted candidate layer names. This was headless file
+  serialization, with no Rhino application/document modification or live bake.
+  The temporary files and directory were automatically removed afterward.
+- Compared 207 tracked Cobra/source/test/doc files plus the untracked repair
+  spec (208 files total) and all 582 saved run files at checksum checkpoints;
+  both aggregates remain unchanged. `git diff --check` passes.
+
+### Verdict per criterion
+
+| # | Verdict | Evidence |
+|---|---|---|
+| 1 | PASS | Canonical winding tests pass for both orientations and both angle limits; unchanged solver and tests retain the preceding HEAD baseline comparison. |
+| 2 | PASS | Reversed-guard fixture still passes: both windings block at iteration 14 with the previously verified difference 1.9984e-15 m, below 1e-9. |
+| 3 | PASS | Fresh HEAD comparison gives identical float64 bytes, complete histories and termination on both constructed forward cases and C2. |
+| 4 | PASS | Flip/disagreement reporting tests pass; no change to the result fields or winding implementation. |
+| 5 | PASS | Mixed-winding test passes and continues to report the reversed face as invalid. |
+| 6 | PASS | All missing-surface/boundary/both gate tests pass; observed missing-limit workflows recommend nothing. |
+| 7 | PASS | Supplied-limit pass/fail tests pass; the independent generous-limit workflow recommends baseline. |
+| 8 | PASS | Existing absent-structural-limit behavior remains correct; declaring a very low deflection limit independently produces a structural-limit failure. |
+| 9 | FAIL, partial repair verified | Viewer `status` and status row now name all missing gates without the exemption, including the best partial. Persisted `.3dm` labels still truncate a missing gate name in a supported mixed-failure case. |
+| 10 | PASS within observable scope | All 582 saved run files retain identical path/content aggregate. No historical result was written or rescored. |
+| 11 | PASS | Exact canonical command: 269 passed in 53.42 seconds. |
+| 12 | PASS within observed scope | No dependency install, network, commit, new roof solve or live Rhino bake. Only synthetic controls and temporary headless serialization checks were used. |
+
+### Finding by severity — P2, criterion 9
+
+`Cobra/src/facade_copilot/workflow/export.py:209–210` applies `label[:120]`
+after placing the candidate ID, failed checks and verbose missing-limit
+explanations into one string. The viewer fix at line 133 is correct, but
+the saved `.3dm` can lose an entire missing-gate name.
+
+Reproduced using the existing 25-panel synthetic saddle fixture and
+`_quick_inputs` with:
+
+```text
+fabrication.max_flatness_mm = 1e-9
+fabrication.min_edge_mm = 0.0
+structure.max_deflection_mm = 0.001
+deviation limits omitted
+```
+
+The baseline is the best partial, fails `fabrication` and `structural_limits`,
+and has both deviation gates unassessed. Its full candidate label is 163
+characters. After actual file write/read, the layer name is exactly:
+
+```text
+baseline | best partial (not feasible: fabrication, structural_limits, surface_deviation (no limit declared), boundary_d
+```
+
+`boundary_deviation` is absent. The same name is lost on two other candidates
+in this case. The viewer retains the complete explanations and the candidate
+is correctly not recommended, so this is a persisted explanation defect,
+not a false-feasibility regression.
+
+The simpler cases reported by Claude do work: with only missing limits, the
+best-partial full label has 132 characters and both gate names survive the
+cut; with one fabrication failure, both names survive but the second
+explanation is shortened. Those examples do not bound the supported
+combination of fabrication and structural failures demonstrated above.
+
+The 120-character truncation existed before round 1. Its consequence now
+directly intersects the unchanged requirement that export labels name
+unassessed gates, and the current user explicitly requested its review.
+Calling the risk pre-existing does not establish criterion-9 compliance.
+
+Minimal reproducible check (from Maxwell; temporary synthetic export only):
+
+```sh
+PYTHONPATH=Cobra/src:Cobra/tests /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import rhino3dm as r3
+import test_workflow as t
+from facade_copilot.workflow import from_arrays, run_workflow
+from facade_copilot.workflow.export import bake_3dm
+v, f, lines = t._saddle_grid()
+r = run_workflow(from_arrays(v, f, lines, units='mm'), t._quick_inputs(**{
+    'fabrication.max_flatness_mm': 1e-9,
+    'fabrication.min_edge_mm': 0.0,
+    'structure.max_deflection_mm': 0.001}))
+with TemporaryDirectory(prefix='cobra-layer-check-') as td:
+    p = Path(td) / 'synthetic.3dm'
+    bake_3dm(r, p, 1e-3)
+    model = r3.File3dm.Read(str(p))
+    name = next(l.Name for l in model.Layers
+                if l.Name.startswith(r.best_partial + ' | '))
+    print(name)
+    assert 'boundary_deviation' in name, 'criterion 9: missing gate truncated'
+PY
+```
+
+### Bounded repair round 2 handoff
+
+Preserve the verified viewer fix. Make the persisted `.3dm` candidate labels
+retain essential failed/unassessed gate names when several checks fail;
+avoid blindly truncating the explanation. The choice of concise label
+formatting or another complete export representation must preserve the
+criterion's visible missing-gate distinction and candidate identity.
+
+Add an actual temporary `.3dm` write/read regression for the mixed-failure
+case above, as well as the simple missing-both and missing-one cases. Assert
+gate names on the persisted layers, not only the untruncated Python string.
+Keep outcome/feasibility/solver logic and historical results unchanged. Run
+the canonical suite and return for review before Increment 09 or any commit.
+This is the second bounded repair opportunity under the existing protocol;
+another failed implemented repair returns to the user for a decision.
+
+No other blocking finding was identified in the scoped diff. There is no
+full-roof or fabrication qualification implied by this review.
+
+### Integrity
+
+```text
+HEAD: 75da1df45efb1abc36262852d4d16af5a70d97b8
+git diff -- Cobra SHA-256:
+4e763f666988eccefdece90689e4295f5cac492d4e5e1ba1e02b8d2dbc855ac8
+REPAIR_D3_D4.md SHA-256:
+88c944721674e6688ecb9bb26594316b09dfcb768de050b2ebe4ad8233f8ce8b
+208 Cobra/source/test/doc/spec files aggregate, unchanged:
+36e69d6477f516719bc0c567240b1c0db05145489f1e01c930b16eb044f39c08
+582 saved run files aggregate, unchanged:
+9e08343004cf253813cf8413b4ff93e40dbbaa5083226f2467b3e9d29acfee22
+```
+
+Only this review-log entry was appended. Source, tests, other documents,
+settings, history and saved evidence were preserved. No worktree was needed
+for this round; the previous review's temporary worktree remains removed.
+
+## 2026-10-24 — D3/D4 repair round 2 re-review: PASS
+
+Scope: current `git diff -- Cobra`, untracked `Cobra/REPAIR_D3_D4.md`
+including “Repair round 2,” and the round-1 review entry immediately above.
+HEAD remains the pre-repair baseline (`75da1df45efb1abc36262852d4d16af5a70d97b8`).
+Criteria 1–12 are unchanged. The round-2 change removes the fixed 120-character
+cut from persisted candidate layer names and adds `.3dm` write/read regression
+coverage.
+
+### Verification
+
+- Ran the exact `.review-test-command` from the Maxwell root:
+  `cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q`.
+  **272 passed in 53.89 seconds.**
+- Independently reproduced the prior mixed-failure case on the existing
+  synthetic 25-panel saddle: `max_flatness_mm=1e-9`,
+  `min_edge_mm=0.0`, `max_deflection_mm=0.001`, with both deviation limits
+  omitted. Wrote a temporary `.3dm` with `bake_3dm`, read it using
+  `rhino3dm.File3dm.Read`, and verified all four candidate layer names retain
+  their failed and unassessed gate names. The best-partial label persisted as
+  a complete 163-character name, ending in `0/25 panels`; no Rhino session was
+  opened. Temporary files were removed automatically.
+- Reviewed the new regression test's three cases: both limits missing; only
+  the boundary limit missing; and the mixed fabrication/structural failure
+  with both limits missing. It checks persisted layer names after file
+  readback, including identity, gate names, and panel count.
+- The solver, evaluation and other D3/D4 logic remain unchanged from the prior
+  review. The prior HEAD comparisons, guard controls, and unchanged `runs/`
+  evidence therefore remain applicable. `git diff --check` is clean.
+
+### Verdict per criterion
+
+| # | Verdict | Evidence |
+|---|---|---|
+| 1 | PASS | Both-winding validity guard tests pass; baseline behavioral comparison recorded in the earlier HEAD-based reviews. |
+| 2 | PASS | Reversed guard fixture still blocks at the same iteration for both windings, with the prior measured geometry difference below `1e-9`. |
+| 3 | PASS | The forward-winding solver implementation is unchanged; prior direct HEAD comparison was bit-identical on the constructed controls and C2. |
+| 4 | PASS | Winding flip and disagreement reporting tests pass; implementation is unchanged. |
+| 5 | PASS | Mixed-winding seed remains visible as invalid; implementation and test are unchanged. |
+| 6 | PASS | Missing deviation limits block feasibility and remain separately listed as unassessed; tests pass. |
+| 7 | PASS | Declared limits still pass/fail by their values; generous-limit workflow still recommends a feasible candidate. |
+| 8 | PASS | Missing structural limit keeps its separate not-assessed semantics; existing and declared-limit checks pass. |
+| 9 | PASS | Viewer labels name missing gates; independent mixed-failure `.3dm` round-trip retains candidate identity, both failures, both unassessed limits, and panel count. New three-case persisted-label tests pass. |
+| 10 | PASS within observed scope | Prior checksum comparison found all 582 saved run files unchanged; this repair changes only export naming and its tests. |
+| 11 | PASS | Canonical suite: 272 passed in 53.89 seconds. |
+| 12 | PASS within observed scope | No install, network, commit, roof solve, or interactive Rhino bake. Only synthetic in-memory workflow and temporary headless `.3dm` serialization were used. |
+
+### Findings
+
+No blocking or lower-severity finding remains in the reviewed D3/D4 scope.
+The original 120-character truncation failure is fixed for the reproduced
+case, and the new tests cover it after actual serialization and readback.
+This does not establish full-roof feasibility, fabrication readiness, or how
+long names appear in Rhino's interactive layer panel; those were not tested
+and are outside these criteria.
+
+Only this review-log entry was appended. Source, tests, spec, settings, history
+and saved evidence were preserved. No commit was made.

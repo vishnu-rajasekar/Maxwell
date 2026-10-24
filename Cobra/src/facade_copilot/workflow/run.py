@@ -23,7 +23,7 @@ from ..pattern_explorer import (PatternSearchConfig, harmonic_disk_parameterizat
                                 planarize_mesh, rotate_grid_on_surface)
 from ..planarize.surface_geometry import MeshSurface, QuadMesh
 from ..rhino_io import boundary_loop_edges
-from .evaluate import (deviation_report, fabrication_report, feasibility,
+from .evaluate import (blocking_text, deviation_report, fabrication_report, feasibility,
                        geometric_validity, members_for, resolve_supports,
                        structural_report)
 from .geometry import DesignGeometry
@@ -66,6 +66,7 @@ class Candidate:
             candidate_id=self.candidate_id, kind=self.kind, boundary_mode=self.boundary_mode,
             edge_target_weight=self.edge_target_weight, angle_deg=self.angle_deg,
             bracing=self.bracing, feasible=self.feasible, failures=self.gates["failures"],
+            unassessed=self.gates["unassessed"], blocking=blocking_text(self.gates),
             gates=self.gates["gates"],
             panels_passing=self.fabrication["n_pass"], panels_total=self.fabrication["n_panels"],
             panel_failures_by_check=self.fabrication["n_fail_by_check"],
@@ -88,7 +89,7 @@ class WorkflowResult:
     inputs: WorkflowInputs
     design: DesignGeometry
     candidates: List[Candidate]
-    outcome: str                   # "recommended" | "no_feasible_candidate"
+    outcome: str                   # "recommended" | "no_feasible_candidate" | "limits_not_declared"
     recommended: Optional[str]
     best_partial: Optional[str]
     notes: List[str]
@@ -100,12 +101,12 @@ class WorkflowResult:
     def summary(self) -> dict:
         return dict(
             outcome=self.outcome,
-            outcome_text=("Recommended candidate: " + self.recommended if self.recommended else
-                          "No feasible candidate was found within this bounded search."),
+            outcome_text=OUTCOME_TEXT[self.outcome] + (self.recommended or ""),
             recommended=self.recommended,
             best_partial=self.best_partial,
             best_partial_note=("Most panels passing among geometry-valid, solve-ok candidates. "
-                               "NOT recommended: it fails at least one declared gate.")
+                               "NOT recommended: it fails at least one gate or a deviation "
+                               "limit was not declared.")
                               if self.best_partial else None,
             recommendation_rule=("among feasible candidates: smallest max surface deviation, "
                                  "then smallest max deflection"),
@@ -114,6 +115,25 @@ class WorkflowResult:
             candidates=[dict(c.summary(), planarity_norm_max=c.planarity(self.design.F)["norm_max"],
                              planarity_abs_max_mm=float(c.fabrication["max_distance_mm"].max()))
                         for c in self.candidates])
+
+
+OUTCOME_TEXT = {
+    "recommended": "Recommended candidate: ",
+    "no_feasible_candidate": "No feasible candidate was found within this bounded search.",
+    "limits_not_declared": ("No candidate can be recommended: surface/boundary deviation limits "
+                            "were not declared (deviation.max_surface_mm, deviation.max_boundary_mm), "
+                            "so departure from the design was not checked."),
+}
+
+
+def outcome_of(candidates, recommended) -> str:
+    """`limits_not_declared` when nothing is feasible but some candidate fails no
+    assessed gate -- only the missing deviation limits stand in its way."""
+    if recommended:
+        return "recommended"
+    if any(not c.gates["failures"] and c.gates["unassessed"] for c in candidates):
+        return "limits_not_declared"
+    return "no_feasible_candidate"
 
 
 def _boundary_segments(V, F):
@@ -237,6 +257,8 @@ def run_workflow(design: DesignGeometry, inputs: WorkflowInputs) -> WorkflowResu
     if inputs.structure.max_deflection_mm is None:
         notes.append("No structural acceptance limit supplied: structural response is reported, "
                      "structural feasibility is not assessed or claimed.")
-    return WorkflowResult(inputs, design, candidates,
-                          "recommended" if recommended else "no_feasible_candidate",
+    if inputs.deviation.max_surface_mm is None or inputs.deviation.max_boundary_mm is None:
+        notes.append("Deviation limits not declared: surface/boundary departure is reported but not "
+                     "checked, so no candidate is recommended.")
+    return WorkflowResult(inputs, design, candidates, outcome_of(candidates, recommended),
                           recommended, best_partial, notes, time.perf_counter() - t_start)

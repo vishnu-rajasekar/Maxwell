@@ -208,7 +208,12 @@ def feasibility(geometry: dict, fabrication: dict, structure: dict, deviation: d
                 structural_inputs: StructuralInputs, deviation_limits) -> dict:
     """Declared gates. A candidate is recommendable only if every gate that
     applies passes. Gates without a supplied limit report `not_assessed` and
-    never count as a pass for that criterion's feasibility claim."""
+    never count as a pass for that criterion's feasibility claim.
+
+    An unassessed DEVIATION gate blocks feasibility (listed in `unassessed`,
+    not `failures`): a candidate could otherwise reach flat panels by leaving
+    the design. An unassessed structural limit does not block geometric
+    feasibility; it is reported and `structural_feasibility_claimed` is False."""
     gates = {}
     gates["results_finite"] = "pass" if geometry["finite"].all() else "fail"
     gates["geometry_valid"] = "pass" if geometry["all_valid"] else "fail"
@@ -225,7 +230,17 @@ def feasibility(geometry: dict, fabrication: dict, structure: dict, deviation: d
                             ("boundary_deviation", deviation_limits.max_boundary_mm,
                              deviation["boundary_off_outline_mm_max"])):
         gates[key] = "not_assessed" if lim is None else ("pass" if np.isfinite(value) and value <= lim else "fail")
-    feasible = all(v != "fail" for v in gates.values())
     failures = [k for k, v in gates.items() if v == "fail"]
-    return dict(gates=gates, feasible=bool(feasible), failures=failures,
+    unassessed = [k for k in DEVIATION_GATES if gates[k] == "not_assessed"]
+    feasible = not failures and not unassessed
+    return dict(gates=gates, feasible=bool(feasible), failures=failures, unassessed=unassessed,
                 structural_feasibility_claimed=(gates["structural_limits"] == "pass"))
+
+
+DEVIATION_GATES = ("surface_deviation", "boundary_deviation")
+
+
+def blocking_text(gates: dict) -> str:
+    """Why a candidate is not feasible, naming failed and undeclared gates apart."""
+    return ", ".join(list(gates["failures"])
+                     + [f"{k} (no limit declared)" for k in gates.get("unassessed", [])])

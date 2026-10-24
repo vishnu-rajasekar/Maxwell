@@ -122,7 +122,7 @@ def main():
         print(f"  {c['candidate_id']:24s} panels {c['panels_passing']:4d}/{c['panels_total']:<4d}"
               f"  surface max {c['deviation_surface_mm_max']:8.1f} mm"
               f"  deflection {('%.1f mm' % d) if d is not None else c['structural_status']:>10s}"
-              f"  {'FEASIBLE' if c['feasible'] else 'fails: ' + ','.join(c['failures'])}")
+              f"  {'FEASIBLE' if c['feasible'] else 'fails: ' + c['blocking']}")
     if isinstance(summary["checks"], dict):
         print("\nacceptance checks:", "ALL PASS" if summary["checks"]["all_passed"] else "FAILURES")
         for k, v in summary["checks"].items():

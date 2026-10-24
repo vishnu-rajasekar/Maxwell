@@ -236,12 +236,15 @@ def test_invalid_geometry_detected():
 # --- feasibility gating -------------------------------------------------------------------
 
 def _gate(**k):
+    """Deviation limits are declared by default (generous); pass surf_lim=None or
+    bnd_lim=None to leave one undeclared (REPAIR_D3_D4.md, D4)."""
     geo = dict(finite=np.ones(2, bool), all_valid=k.get("valid", True))
     fab = dict(n_pass=k.get("n_pass", 2), n_panels=2)
     st = dict(status=k.get("status", "ok"), max_deflection_mm=k.get("defl", 10.0))
-    dev = dict(surface_mm_max=k.get("surf", 1.0), boundary_off_outline_mm_max=0.0)
+    dev = dict(surface_mm_max=k.get("surf", 1.0), boundary_off_outline_mm_max=k.get("bnd", 0.0))
     return feasibility(geo, fab, st, dev, StructuralInputs(max_deflection_mm=k.get("defl_lim")),
-                       DeviationLimits(max_surface_mm=k.get("surf_lim")))
+                       DeviationLimits(max_surface_mm=k.get("surf_lim", 1e6),
+                                       max_boundary_mm=k.get("bnd_lim", 1e6)))
 
 
 def test_gates_require_every_criterion():
@@ -258,6 +261,29 @@ def test_absent_structural_limit_is_not_assessed_and_not_claimed():
     assert g["gates"]["structural_limits"] == "not_assessed"
     assert g["structural_feasibility_claimed"] is False
     assert _gate(defl_lim=20.0)["structural_feasibility_claimed"] is True
+
+
+@pytest.mark.parametrize("missing", [dict(surf_lim=None), dict(bnd_lim=None),
+                                     dict(surf_lim=None, bnd_lim=None)])
+def test_undeclared_deviation_limit_blocks_feasibility(missing):
+    g = _gate(surf=4300.0, **missing)                                # the flattened-roof case
+    names = {"surf_lim": "surface_deviation", "bnd_lim": "boundary_deviation"}
+    assert g["feasible"] is False and g["failures"] == []
+    assert g["unassessed"] == [names[k] for k in ("surf_lim", "bnd_lim") if k in missing]
+    assert all(g["gates"][n] == "not_assessed" for n in g["unassessed"])
+
+
+def test_declared_deviation_limits_pass_and_fail_as_before():
+    assert _gate(surf=40.0, surf_lim=50.0, bnd=5.0, bnd_lim=10.0)["feasible"]
+    g = _gate(surf=60.0, surf_lim=50.0)
+    assert not g["feasible"] and g["failures"] == ["surface_deviation"] and g["unassessed"] == []
+    assert _gate(bnd=11.0, bnd_lim=10.0)["failures"] == ["boundary_deviation"]
+
+
+def test_blocking_text_separates_failed_and_undeclared_gates():
+    from facade_copilot.workflow.evaluate import blocking_text
+    g = _gate(n_pass=1, bnd_lim=None)
+    assert blocking_text(g) == "fabrication, boundary_deviation (no limit declared)"
 
 
 def _cand(cid, feasible, surf, defl, valid=True, status="ok", n_pass=1):
@@ -288,11 +314,79 @@ def test_workflow_returns_no_feasible_candidate_as_normal_outcome(design):
     assert "No feasible candidate" in res.summary()["outcome_text"]
 
 
+_LOOSE_FAB = {"fabrication.max_flatness_mm": 1e9, "fabrication.min_edge_mm": 0.0}
+_LOOSE_DEV = {"deviation.max_surface_mm": 1e9, "deviation.max_boundary_mm": 1e9}
+
+
 def test_workflow_recommends_only_feasible(design):
-    res = run_workflow(design, _quick_inputs(**{"fabrication.max_flatness_mm": 1e9,
-                                                "fabrication.min_edge_mm": 0.0}))
+    res = run_workflow(design, _quick_inputs(**_LOOSE_FAB, **_LOOSE_DEV))
     assert res.outcome == "recommended"
     assert res.candidate(res.recommended).feasible
+
+
+def test_workflow_without_deviation_limits_recommends_nothing(design):
+    """D4 end to end: the same inputs as above minus the deviation limits."""
+    from facade_copilot.workflow.export import _status_label
+    res = run_workflow(design, _quick_inputs(**_LOOSE_FAB))
+    assert res.outcome == "limits_not_declared" and res.recommended is None
+    assert not any(c.feasible for c in res.candidates)
+    s = res.summary()
+    assert "deviation limits were not declared" in s["outcome_text"]
+    assert any("Deviation limits not declared" in n for n in s["notes"])
+    for c, cs in zip(res.candidates, s["candidates"]):
+        assert cs["unassessed"] == ["surface_deviation", "boundary_deviation"]
+        assert "surface_deviation (no limit declared)" in cs["blocking"]
+        assert "surface_deviation (no limit declared)" in _status_label(res, c)
+
+
+@pytest.mark.parametrize("declared, missing", [
+    ({}, ["surface_deviation", "boundary_deviation"]),
+    ({"deviation.max_surface_mm": 1e9}, ["boundary_deviation"])])
+def test_best_partial_viewer_label_names_undeclared_limits(design, declared, missing):
+    """The viewer payload, not only the summary, explains why the best partial
+    is not recommended -- with both limits missing and with one."""
+    from facade_copilot.workflow.export import _viewer_payload
+    res = run_workflow(design, _quick_inputs(**_LOOSE_FAB, **declared))
+    assert res.outcome == "limits_not_declared" and res.best_partial is not None
+    view = next(v.json_dict(include_geometry=False) for v in _viewer_payload(res)
+                if v.candidate_id == res.best_partial)
+    status_row = dict(view["display"])["status"]
+    for text in (view["status"], status_row):
+        assert text.startswith("best partial (not feasible: ")
+        for gate in missing:
+            assert f"{gate} (no limit declared)" in text
+        for gate in {"surface_deviation", "boundary_deviation"} - set(missing):
+            assert gate not in text
+
+
+_FAB_AND_DEFLECTION_FAIL = {"fabrication.max_flatness_mm": 1e-9, "fabrication.min_edge_mm": 0.0,
+                            "structure.max_deflection_mm": 0.001}
+
+
+@pytest.mark.parametrize("over, failed", [
+    (_LOOSE_FAB, []),
+    (dict(_LOOSE_FAB, **{"deviation.max_surface_mm": 1e9}), []),
+    (_FAB_AND_DEFLECTION_FAIL, ["fabrication", "structural_limits"])])
+def test_baked_3dm_layer_names_keep_identity_and_every_gate(design, tmp_path, over, failed):
+    """Read back from the written .3dm: each candidate's layer names the
+    candidate and every failed and undeclared gate, however many there are."""
+    r3 = pytest.importorskip("rhino3dm")
+    from facade_copilot.workflow.export import bake_3dm
+    res = run_workflow(design, _quick_inputs(**over))
+    path = tmp_path / "study.3dm"
+    bake_3dm(res, path, 1e-3)
+    names = [lay.Name for lay in r3.File3dm.Read(str(path)).Layers]
+    bp = res.candidate(res.best_partial)
+    assert bp.gates["failures"] == failed and bp.gates["unassessed"]
+    for c in res.candidates:
+        layer, = [n for n in names if n.startswith(c.candidate_id + " | ")]
+        assert layer.startswith(c.candidate_id + " | not feasible: " if c is not bp
+                                else c.candidate_id + " | best partial (not feasible: ")
+        for gate in c.gates["failures"]:
+            assert gate in layer
+        for gate in c.gates["unassessed"]:
+            assert f"{gate} (no limit declared)" in layer
+        assert layer.endswith(f"{c.fabrication['n_pass']}/{c.fabrication['n_panels']} panels")
 
 
 # --- inputs and assumptions --------------------------------------------------------------------

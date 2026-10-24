@@ -170,7 +170,7 @@ def _run(mode, settings=None):
     Rhino.RhinoApp.WriteLine(f"study {out['study_id']}: {s['outcome_text']}")
     for c in s["candidates"]:
         Rhino.RhinoApp.WriteLine(
-            f"  {c['candidate_id']}: {'feasible' if c['feasible'] else 'not feasible: ' + ','.join(c['failures'])}"
+            f"  {c['candidate_id']}: {'feasible' if c['feasible'] else 'not feasible: ' + c['blocking']}"
             f" | {c['panels_passing']}/{c['panels_total']} panels | planarity {c['planarity_norm_max']:.2e}")
     Rhino.RhinoApp.WriteLine(f"bundle ({out['bundle_action']}): {out['bundle']}")
     sc.sticky[_STICKY] = out
