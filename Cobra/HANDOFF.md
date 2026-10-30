@@ -29,7 +29,11 @@ used to live in a temporary scratchpad.
 | Increment 08 | 0/4. Repair round 1 passed (A / PASS, 2026-10-18). |
 | User-facing tool (Analyze/Explore through the CLI, Hops and Rhino) | Runs, but uses the **older planariser**, not `tang_hybrid` (D5). Without declared deviation limits it now recommends nothing (outcome `limits_not_declared`, D4). |
 | D3/D4 repair | Codex: PASS on all 12 criteria after two repair rounds (2026-10-24, [REPAIR_D3_D4.md](REPAIR_D3_D4.md), `.agents/review-log.md`). |
-| Next | The Increment 09 preflight ([INCREMENT_09_CONSTRAINT_PREFLIGHT.md](INCREMENT_09_CONSTRAINT_PREFLIGHT.md)). It stops for review and does not proceed automatically. |
+| Increment 09 (P0) | Codex: PASS after three repair rounds (2026-10-25). Ten baselines reproduced; coverage, crossings, winding, cold-bent screen and beam twist measured; the Increment 08 patches slid metres along the roof (37–79% covered). Evidence: `runs/increment09_preflight_20261025g` (solves in `..a`). |
+| Increment 10 (P1) | Codex: PASS after two repair rounds (2026-10-25). `planarize/constrained.py` keeps every rule to the end; fixtures pass; on the roof patch with the outline held it gave the first result to pass every original gate, but it covered only 56% of the intended area (it slid). Evidence: `runs/increment10_comparison_20261025a`. |
+| Increment 10b (P1b) | Codex: PASS after two repair rounds (2026-10-25). Holding every side on its own curve keeps the roof patch in place (100% covered), but no case passes: solves stop with panels about 2e-2 from flat and the sides 40–105 mm off their curves. The blocking rule alone reproduced P1 on the plain patch and did not fix the remeshes. Finding: rows just below their bound creep towards the slack edge and force ever-shorter steps. Evidence: `runs/increment10b_p1b_20261025a` (inputs attached after the run, hash-matched to P0's copies). |
+| Increment 10c (P1c) | **PASSED** independent Codex review (2026-10-29, review 2 after one repair round). Spec frozen after 3 Codex readiness reviews; run 2026-10-28. All 10 known-answer cases (5 public surfaces, 2% disturbed start, blocking off/on) solved and pass every gate; a wrongly oriented grid stalls at 1.5–2.5e-2, like the roof. Three turned-grid cases were infeasible by construction (disclosed plan flaw). Evidence: `runs/increment10c_p1c_20261028b` (repair round 1; `..a` superseded, byte-identical finals). |
+| Next | P5a ([INCREMENT_12_P5A_FIELD_TO_MESH.md](INCREMENT_12_P5A_FIELD_TO_MESH.md), draft 6, FROZEN after readiness review 4 READY; implementation next), moved ahead of P2 by the user on 2026-10-28: conjugate field → fold-free integration → quad mesh → P1 solver. Evaluation notes in `../.agents/RUN_PLAN.md`. |
 | Product direction | A constraint-first panelisation explorer, with a web tool, a dockable Rhino panel and Grasshopper components sharing one core. Details are in the ROADMAP. |
 
 ## 3. Seven lessons that decide success
@@ -84,8 +88,8 @@ each is in §5 or in the linked documents.
 
 | # | Defect | Where | Planned in |
 |---|---|---|---|
-| D1 | Validity line search only shortens the step, then stops ("blocked by validity"). | `src/facade_copilot/planarize/tang_hybrid.py:328-341` | Increment 09 / P1 |
-| D2 | The final hard-only stage drops proximity and outline rows, so surface and outline conformity isn't enforced at the end. | `tang_hybrid.py:304-324` (`w_scale < 1e-3`) | Increment 09 / P1 |
+| D1 | Validity line search only shortens the step, then stops ("blocked by validity"). | `src/facade_copilot/planarize/tang_hybrid.py:328-341` | Fixed in the new solver (P1); legacy unchanged |
+| D2 | The final hard-only stage drops proximity and outline rows, so surface and outline conformity isn't enforced at the end. | `tang_hybrid.py:304-324` (`w_scale < 1e-3`) | Fixed in the new solver (P1); legacy unchanged |
 | D3 | Winding: `Nref` is signed to the surface normal, but validity tests winding. A reversed seed is "all invalid" and the guard is disabled. | `tang_hybrid.py:174`, `planarity.py` `shape_state` | **Fixed 2026-10-24**, Codex PASS ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)) |
 | D4 | Workflow "not_assessed" deviation gates still allow FEASIBLE / Recommended. | `src/facade_copilot/workflow/evaluate.py:210-227` | **Fixed 2026-10-24**, Codex PASS ([REPAIR_D3_D4.md](REPAIR_D3_D4.md)) |
 | D5 | The user-facing Explore path doesn't use `tang_hybrid`. | `workflow/run.py` (old planariser) vs `explore/methods.py` | P3 integration |
