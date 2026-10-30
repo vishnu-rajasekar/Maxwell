@@ -97,6 +97,19 @@ and the two-repair limit remain in force.
 | **P7 — qualify and distribute** | A supported web application, Rhino dockable tool and GH components, released capability by capability | Representative positive/negative cases, cross-interface parity, interactive bake/export, clean installation, licences, privacy and numerical round trips. The real gridshell remains the target; a narrower Analyze-only or patch pilot requires an explicit scope decision. |
 | **P8 — learning, conditional** | Faster initialization, ranking or suggestions when measured latency justifies it | Beat the non-learning baseline on held-out surfaces at equal validation/solve budget; disclose prediction errors and unsupported cases; independently validate every accepted geometry. RL needs a demonstrated advantage over simpler search. |
 
+**Additions decided by the user, 2026-10-25** (details in `../.agents/RUN_PLAN.md`):
+
+| ID | Addition |
+|---|---|
+| P1 | Piker's boundary options in the roof comparison: outline held, slide-off rerun with the new solver, and a **skirt** (one extra ring solved, then removed). |
+| P2 | Also offer the **nearest flat-panel-friendly surface** (translational / scale-translational families, flat quads by construction) and report how far it moves the design. |
+| P3 | One strict structural self-review of the code at the end (thermo-nuclear checklist); Codex still decides. |
+| **P3b — cold-bent glass mode** | Panels allowed a measured twist instead of exact flatness, screened by corner warp against panel size (the d/52 proxy and the shortest-edge/warp ratio from the user's ColdBendRepair script). A screening result, not glass or stress approval. |
+| P5 | **Cut edge panels**: a curvature-following grid carried past the roof edge and trimmed, leaving triangles or other shapes along the edge; the solver must handle them. Irregular points on a curvature-line grid must have an even number of edges (Piker). |
+| P6 | A hand-drawn coarse grid, subdivided then solved, as an explicit method (Piker / Oval); the even-number rule checked. |
+| **P6b — conical meshes and node geometry** | The panel family that gives constant-thickness offsets and beams that meet without twisting; node axes and beam twist become constraints, not only reported numbers. |
+| P7 | Panel and node **repetition** for cost (grouping similar panels and nodes). |
+
 P3 is an early usable slice, not a wait for P5–P8. Its interface/schema design
 can be specified during P1–P2; exposing a method as validated must wait for
 that method's checkpoint. General n-gons, engineered cold bending and coupled

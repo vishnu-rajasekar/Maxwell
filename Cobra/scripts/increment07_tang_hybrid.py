@@ -108,13 +108,16 @@ def gate_h1(out):
     return dict(rows=rows, passed=all(r["passed"] for r in rows))
 
 
-def roof_setup(cells_i, cells_j):
+def roof_setup(cells_i, cells_j, rhino_dir=None):
+    """rhino_dir: the folder holding the two roof files (default tests/rhino; a later
+    evidence check passes its own saved copies)."""
     from facade_copilot.curvature_grammar import structured_quad_grid
     from facade_copilot.explore.reference import NurbsReference
     from facade_copilot.workflow import from_3dm
-    R = NurbsReference.from_3dm(ROOT / "tests/rhino/BaseSrf.3dm")
+    rhino_dir = Path(rhino_dir) if rhino_dir is not None else ROOT / "tests/rhino"
+    R = NurbsReference.from_3dm(rhino_dir / "BaseSrf.3dm")
     L = "EOC::vr::2.5m x 2.5m Arch mesh::"
-    d = from_3dm(ROOT / "tests/rhino/2026.05.14 EOC BBX Grid-shell arched right edge.3dm", mesh_layer=L + "Mesh",
+    d = from_3dm(rhino_dir / "2026.05.14 EOC BBX Grid-shell arched right edge.3dm", mesh_layer=L + "Mesh",
                  diagonal_layer=L + "Diagonals", line_layers=(L + "Main elements", L + "Diagonals"))
     G = structured_quad_grid(d.quad_mesh(1.0))
     sub = G[cells_i[0]:cells_i[1] + 1, cells_j[0]:cells_j[1] + 1]
