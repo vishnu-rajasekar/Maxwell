@@ -3778,3 +3778,1195 @@ The probe was written with a quoted here-document. Its first run failed because 
 - Final probe-log SHA-256: `b11a9ac63b83d9367dbf31a072c41fa2d70b7e82bc8de4ac72f2044f10074b90`.
 
 This verdict was written with a quoted here-document to `/private/tmp/cobra_p5a_readiness_review_4.md` and checked with the absolute Python interpreter for its heading, verdict, required sections and prohibited wording, followed by digest and repository-status checks. `.agents/review-log.md` was left untouched.
+
+## 2026-10-30 — Increment 12 / P5a Amendment 1 review
+
+**ACCEPTED**
+
+The amendment corrects the direction-to-gradient handoff. Its formula and implementation preserve the orientation required by the frozen fold rule. I found no amendment-specific change needed to the earlier gates and no new choice that permits outcome-driven tuning. This accepts this narrow correction; it does not certify the unfinished harness or any planned result.
+
+I read the root/Cobra working rules and readiness review 4 (READY), the amendment and its surrounding field, integration and evidence rules, the complete `design_field.cpp`, and the relevant pinned integration, matching and meshing code. The clone is clean at `25738730958f0bfa68289ae628a5cd3c4b719d61`. All numerical checks used my own flat synthetic mesh under `/private/tmp`. No planned case, private data, build, installation, network operation or repository edit was used.
+
+### (1) Does `integrate` interpret raw vectors as gradients?
+
+**Yes, as target gradients.** In pinned `include/directional/integrate.h:78–81`, the unknown difference is `f(vertex_next) − f(vertex)`, and its target is `raw_vector · edge_vector / paramLength`. Lines 184–186 and 234–236 form the weighted least-squares equations for those differences. There is no quarter turn in this calculation. Lines 53–64 apply a common positive scale, which does not change the direction. `mesher.h:31` describes extraction from integer isolines: along an isoline the function is constant, so its tangent is perpendicular to its gradient.
+
+Consequently, directly passing a pair at 0° and 60° targets panel lines at 90° and 150°. My independent 60-triangle synthetic-plane run with the existing binary reproduced this, with maximum interior-edge angular error below `9e-14` degrees. Both function-area signs were positive; a fold gate alone would not detect this directional mistake.
+
+The word “makes” is shorthand: incompatible spatially varying targets and integer/seam constraints are fitted approximately. The amendment fixes what the integration targets; it does not guarantee exact alignment everywhere after integration.
+
+### (2) Is the dual formula, ordering and sign correct?
+
+**Yes.** Let `J` mean a +90° turn in the oriented face plane, and let the unit input pair be `a, b`, with `s = det(a,b) > 0`. The amendment supplies
+
+```text
+g0 = −J b
+g1 =  J a
+```
+
+Then `g0·b = 0`, `g1·a = 0`, and `det(g0,g1) = s > 0`. The first function's isolines follow `b`; the second's follow `a`. The two panel families therefore follow the designed pair. With both gradients scaled by `1/t`, their ideal function-map determinant is `s/t²`, positive. The fixed positive-area fold convention remains correct.
+
+Both gradients remain unit length. Their angular separation is `π − angle(a,b)`, strictly between 0 and π. Thus `(g0,g1,−g0,−g1)` remains anticlockwise and sign-symmetric. If `b = J a`, then `g0 = a` and `g1 = b`: a perpendicular pair returns exactly the same ordered vectors.
+
+`design_field.cpp:62–78` implements precisely this operation after the prescribed root checks and normalisation. Multiplication by the complex number `i` is +90° because Directional's face basis is oriented with the triangle normal (`TriMesh.h:189–197`). The result is passed to `set_intrinsic_field`, with no extra sorting or sign choice.
+
+Independent algebra checks passed for 91 pairs, including acute, obtuse, nearly parallel and perpendicular pairs, across several rotations. They checked orthogonality to the opposite direction, unit length, positive determinant, sign symmetry, perpendicular identity and compatibility with all four cyclic relabellings. Reconstructing the built driver's raw vectors from its saved roots and the triangle frames differed by at most `3.34e-16`.
+
+### (3) Effects on the remaining plan and verification
+
+**No unstated change to a rule or required evidence link was found. Numerical outcomes can change.**
+
+- **K, C and B:** the constraints, weights and PolyVector solve remain unchanged; the conversion acts on their resulting unit roots. It applies to every non-perpendicular output, not just T1/T2 K. Analytic principal directions are perpendicular in their true tangent plane, but projection into a triangle plane and field fitting need not preserve that. B's individual tangent/perpendicular constraints also do not force every fitted output pair to be perpendicular. These effects are covered by the amendment's “any non-perpendicular result” statement. An exactly perpendicular output is unchanged.
+- **Fold counts and stiffening:** the formula preserves the target pair's determinant and requires no sign multiplier or gate change. It can change the fitted functions, actual fold counts, affected-edge sets, stopping round, extracted mesh and later solve. The unchanged items are the counting formula, thresholds, first-success rule and budget, not the measured results. Nothing permits keeping an earlier unconverted field or choosing between conversions after seeing outcomes.
+- **Matching and seams:** the converted field is still an ordered four-vector field. The conversion commutes with face-frame rotations and cyclic relabellings, so it respects the same four quarter-turn transitions. Such transitions remain integer signed permutations of the first two functions; the integer-shift seam contract is unchanged. The product of the four unit vectors is also preserved, so the conversion introduces no inherent reversal of the phase used for principal effort/index calculation. Matching, cuts, indices and seam residuals must still be calculated and checked from the converted field as specified. The plane has no nontrivial seam; this conclusion about seams rests on algebra and source inspection, not a curved/seamed runtime test.
+- **Replay:** the amended sentence explicitly binds the raw field to the saved roots through normalisation, order and dual conversion. The saved unknowns, coefficients and unnormalised roots still describe the original PolyVector calculation; replay must not try to make the dual vectors roots of that original polynomial. Existing raw-field, matching, per-round and mesher-input comparisons remain applicable. Two synthetic field-design runs produced all five field files byte for byte identically. This supports deterministic replay on this input; the complete harness and its substitution regressions remain implementation deliverables.
+
+The corrected direct-field and actual field-driver runs both produced interior edges at 0°/60°, with maximum angular error below `1.85e-13` degrees, and zero folded/zero-area triangles. The direct-field mesh changed from 14 to 15 quads on this bounded plane. This illustrates a changed result under unchanged rules, not a new acceptance criterion.
+
+### (4) Correction or change to the earlier gates?
+
+**A correction, with the amendment retained in the frozen record.** The declared K/C/B inputs describe panel directions. Passing them directly as gradients violates that meaning on a sheared pair. The new deterministic conversion restores that meaning without changing the cases, constraints, objective weights, numerical tolerances, gates, budgets, statuses or retry policy. It needs neither a new route-selection decision nor relaxed gates.
+
+Its mathematical justification and the independent synthetic check do not depend on a planned result. I have not independently established the historical assertion that no planned case had yet run; that is the supplied review boundary. Acceptance relies on that boundary. If planned outcomes had informed this amendment, the experiment's exposure history would need an explicit update rather than being described as unchanged.
+
+### Required changes
+
+None within the requested scope.
+
+### Non-blocking points
+
+- **Wording, plan step 2 and amendment / `design_field.cpp:68`:** “targets each function's gradient” would describe the least-squares behaviour more precisely than “makes each vector a function's gradient.” This does not change the conclusion.
+- **Unit dual versus coordinate dual:** the reciprocal basis is `(g0/s, g1/s)`; the amendment correctly uses its unit directions. With unit gradients and length scale `t`, parallel isolines are separated normally by `t`, while ideal parallelogram edge lengths are `t/sin(theta)`. For 60°, that is about `1.155t`. The stated target edge length is therefore a scale, not an exact sheared-grid edge-length guarantee. Both the old and corrected uniform fields have this factor; it is not a new amendment defect or grounds to change limits.
+- **Focused regression:** the promised plane regression should check panel-edge direction as well as fold freedom, and retain the perpendicular/order/sign checks. My scratch probe is independent review evidence, not a checked-in implementation test.
+- Other settled readiness points were not reopened. The synthetic runs establish no planned case's feasibility or success.
+
+### Commands run
+
+All shell commands ran from `/Users/apple/Desktop/DEV/maxwell`; spawned numerical programs ran with their working directory inside the synthetic scratch folder. Repeated read-only inspections are grouped below. The initial broad read output was truncated, so the decisive sections were read again in focused commands.
+
+```sh
+pwd
+git status --short
+cat AGENTS.md Cobra/AGENTS.md
+tail -n 270 .agents/review-log.md
+cat .agents/maxwell-cai-handoff.md
+head -n 40 .agents/maxwell-cai-handoff.md
+cat Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md | head -n 100
+sed -n '/^## 2026-10-.*Increment 12 \/ P5a readiness review 4/,$p' .agents/review-log.md
+cat Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+git diff -- Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+rg --files Cobra/scripts/exploratory/p5a Cobra/runs/_tools/bin
+nl -ba Cobra/scripts/exploratory/p5a/design_field.cpp
+nl -ba Cobra/runs/_tools/Directional/include/directional/integrate.h
+sed -n '95,225p' Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+sed -n '375,475p' Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+nl -ba Cobra/scripts/exploratory/p5a/field_to_mesh.cpp | sed -n '1,260p'
+sed -n '88,108p' Cobra/scripts/exploratory/p5a/field_to_mesh.cpp
+```
+
+Focused `rg -n`, `nl -ba`, `sed -n`, and `head` inspections also covered:
+
+```text
+plan and review log: amendment, directions, dual, K/C/B, fold, seam, replay, readiness review 4
+pinned include/directional/principal_matching.h: 1–240
+pinned include/directional/polyvector_to_raw.h: 105–195
+pinned include/directional/CartesianField.h: 30–115
+pinned include/directional/PCFaceTangentBundle.h and TriMesh.h: face basis and cross products
+pinned include/directional/setup_mesher.h: 20–150
+pinned include/directional/NFunctionMesher.h: isolines/functions/integer handling, 650–740
+pinned include/directional/mesher.h: 30–85
+pinned include/directional/polyvector_field.h: constraints, sign symmetry, wRoSy
+pinned include/directional/integrate.h: 180–190, 230–240
+```
+
+```sh
+diff -u Cobra/runs/_tools/Directional/include/directional/integrate.h Cobra/scripts/exploratory/p5a/integrate_weighted.h | head -n 80
+git -C Cobra/runs/_tools/Directional rev-parse HEAD
+git -C Cobra/runs/_tools/Directional status --short
+cat Cobra/runs/_tools/bin/build_record.txt
+shasum -a 256 Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md Cobra/scripts/exploratory/p5a/design_field.cpp Cobra/runs/_tools/bin/design_field Cobra/runs/_tools/bin/field_to_mesh
+git status --short > /private/tmp/cobra_p5a_amendment1_status_before.txt
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_amendment1_probe.py > /private/tmp/cobra_p5a_amendment1_probe.log
+cat /private/tmp/cobra_p5a_amendment1_probe.log
+git status --short > /private/tmp/cobra_p5a_amendment1_status_after.txt
+cmp /private/tmp/cobra_p5a_amendment1_status_before.txt /private/tmp/cobra_p5a_amendment1_status_after.txt
+shasum -a 256 /private/tmp/cobra_p5a_amendment1_probe.py /private/tmp/cobra_p5a_amendment1_probe.log
+```
+
+The probe and this verdict were written using quoted here-documents under `/private/tmp`. The probe exited 0 on its first run; all five child commands exited 0. Exact child commands follow.
+
+```sh
+/Users/apple/Desktop/DEV/maxwell/Cobra/runs/_tools/bin/field_to_mesh /private/tmp/cobra_p5a_amendment1_3b22eu9a/plane.off /private/tmp/cobra_p5a_amendment1_3b22eu9a/directions.rawfield /private/tmp/cobra_p5a_amendment1_3b22eu9a/weights.txt 0.1685165581382384 /private/tmp/cobra_p5a_amendment1_3b22eu9a/directions
+/Users/apple/Desktop/DEV/maxwell/Cobra/runs/_tools/bin/field_to_mesh /private/tmp/cobra_p5a_amendment1_3b22eu9a/plane.off /private/tmp/cobra_p5a_amendment1_3b22eu9a/dual.rawfield /private/tmp/cobra_p5a_amendment1_3b22eu9a/weights.txt 0.1685165581382384 /private/tmp/cobra_p5a_amendment1_3b22eu9a/dual
+/Users/apple/Desktop/DEV/maxwell/Cobra/runs/_tools/bin/design_field /private/tmp/cobra_p5a_amendment1_3b22eu9a/plane.off /private/tmp/cobra_p5a_amendment1_3b22eu9a/constraints.txt 1 0 /private/tmp/cobra_p5a_amendment1_3b22eu9a/designed
+/Users/apple/Desktop/DEV/maxwell/Cobra/runs/_tools/bin/field_to_mesh /private/tmp/cobra_p5a_amendment1_3b22eu9a/plane.off /private/tmp/cobra_p5a_amendment1_3b22eu9a/designed/raw.rawfield /private/tmp/cobra_p5a_amendment1_3b22eu9a/weights.txt 0.1685165581382384 /private/tmp/cobra_p5a_amendment1_3b22eu9a/designed_integration
+/Users/apple/Desktop/DEV/maxwell/Cobra/runs/_tools/bin/design_field /private/tmp/cobra_p5a_amendment1_3b22eu9a/plane.off /private/tmp/cobra_p5a_amendment1_3b22eu9a/constraints.txt 1 0 /private/tmp/cobra_p5a_amendment1_3b22eu9a/designed_replay
+```
+
+Reviewed identities (SHA-256):
+
+```text
+plan:         20e9fc0f1cebb9825f9fdecdfdaa89f89c3b84e40cb1abb79e49c42e7fe90cf4
+driver source:792d51b7e47aa52581b5ab4807e8f4c1d45a8470d7d23454aedf8f3617081681
+design_field: d539d9be2ada08f939ea0ceeec4a986a02f6f2392a39c2df305fde76e3173c50
+field_to_mesh:a106c6e0f19e9e5952150f7b6b38625cbc15d45c74a9014147b0ef5629137c13
+probe:        e32aafaeed9b098212c4bcfbdb6007b54254acf9f622730af9409d6631ff2d65
+probe log:    53c2d5b028958d739e0c9e62143c66c045a404169c94943a2c1aa478a73bcf04
+```
+
+The binary digests match the existing build record. That record does not itself bind a source digest to each binary; source inspection plus the synthetic output/formula comparison support this narrow implementation finding. No rebuild was attempted.
+
+The before/after status comparison around the probe passed. The final status check additionally showed untracked `Cobra/src/facade_copilot/field_mesh.py`, which appeared during this review; I did not open or write it. Thus I do not claim that concurrent repository state stayed unchanged throughout. I made no repository edits, and `.agents/review-log.md` is untouched by this review. The pinned clone remained clean. Final read-only checks of this verdict used the absolute Python interpreter to check its heading, verdict, required sections and excluded wording, followed by `shasum -a 256` of the verdict and a final `git status --short` / clean-clone check. A final standard-input Python invocation updated only this status note in the temporary verdict and repeated the wording check.
+
+## 2026-10-30 — Increment 12 / P5a Amendment 2 review
+
+**NOT ACCEPTED**
+
+Two narrow corrections are required: make the stated processing order agree with the code, and replace the unsupported claim of an exact undo of a library deletion with the guarantee the rule actually provides. The library defect is real, the shared-edge winding is correct, and a second candidate edge still causes rejection. I found no outcome-selection loop or numerical gate relaxation in this function.
+
+This verdict covers Amendment 2, step 4's corner-restoration paragraph, and `restore_corners` with its immediate boundary helpers. It does not review the unfinished remainder of `field_mesh.py`, the harness, or any planned result. I read the root and Cobra rules, readiness review 4 and the Amendment 1 review. No planned case or roof data was opened or run. All checks used synthetic arrays under `/private/tmp`; no suite, build, install, network operation or repository edit occurred.
+
+### (1) Pinned library's simplification
+
+**The corner-loss mechanism is supported; the description is too specific.** The clean clone is at `25738730958f0bfa68289ae628a5cd3c4b719d61`.
+
+In `Cobra/runs/_tools/Directional/include/directional/NFunctionMesher.h:500–549`, the comment really says “killing perfect ear faces (not doing corners atm)”. The code counts vertex valences, then deletes a face when fewer than three of its vertices have valence greater than two. It disconnects the surviving neighbouring faces and invalidates vertices with both incident face edges on the boundary. A corner ear with two attachment vertices can therefore disappear, leaving the claimed open edge.
+
+There is no size, area, distance-to-corner or three-vertex test in this deletion rule. “Small triangle” can describe the reported observation; it is not the library's restriction. Lines 567–579 also remove eligible degree-two vertices and clean the mesh. `dcel.h:713–747` shows that edge unification removes a vertex and joins its two edges, rather than deleting a triangular face. The final output alone does not identify which simplification operation lost a corner.
+
+`mesher.h:52–77` confirms that extraction runs before simplification and that the returned polygon mesh is the simplified result. Source inspection supports the reported explanation, but I did not independently reproduce the disclosed paraboloid run, its two lost corners, or its numerical results.
+
+### (2) What is restored; exactness, winding, order and multiple candidates
+
+**The addition is tightly bounded, but it is a boundary-pattern repair rather than a demonstrated exact inverse.**
+
+`field_mesh.py:372–393` uses only the post-mesher positions, face incidence and tags. It adds a corner only for an original edge used by exactly one face, with two ordinary side-tagged endpoints whose distinct sides are the pair meeting at that missing corner. It adds at most four vertices and four triangles, at most one per corner. It leaves existing positions and faces unchanged. The new position is exactly `tri.V[tri.corners[c]]`, which is the domain corner under the step-1 contract.
+
+**Winding passes.** If the surviving face uses the edge as `a → b`, the new face is `[b, a, new]`. Thus the two faces traverse their shared edge in opposite directions. This preserves local mesh orientation; it does not certify agreement with the surface normal, which remains subject to the existing face checks. My synthetic tests passed for both windings.
+
+**The implementation is deterministic for identical numbered inputs, but does not follow the stated corner order.** `boundary_edges` returns lexicographically sorted unordered vertex pairs (`:362–369`). `restore_corners` loops over those edges first, then over corner IDs. The paragraph at plan `:245–246` instead says sides and corners are taken in order. One synthetic clipped square restored `[0, 1, 2, 3]`; renumbering the same geometry restored `[3, 0, 1, 2]`. This affects appended vertex IDs, face order and the returned restoration list. Repeating identical inputs gave identical results; applying restoration twice made no further additions.
+
+**More than one candidate does not offer a successful choice.** The first edge in vertex-ID order gets the corner. Every other candidate for that same corner remains an open edge between different sides. Adding the first triangle cannot consume those other edges, because its other two edges use the newly created vertex. The subsequent boundary check rejects them. The two-candidate synthetic check raised `BoundaryError` as expected. Nevertheless, the text should explicitly state this rejection and freeze the processing order, rather than leave readers to infer it.
+
+**The cause of the cut is not checked.** An arbitrary clipped polygon that never passed through Directional receives the same additions and passes `check_boundary`. This is a synthetic counterexample to a deletion-only guarantee, not evidence that Directional produced an invalid planned result. There is no deleted-face record or comparison establishing that the new triangle was a particular face removed by the library. On curved boundaries, missing intermediate vertices also prevent an assumption of exact geometric equality with a deleted polygon.
+
+### (3) Failure visibility, tuning, gates and remaining stops
+
+**No new tuning option is present in this function.** With frozen inputs and code it always applies the same rule; it does not inspect solver success, coverage or flatness to decide whether to restore. The saved raw mesher output, clean-up counts and clean-up replay required by the plan make the repair inspectable. These requirements remain implementation obligations, not verified harness behaviour.
+
+The repair cannot rescue a prior `FIELD_ERROR`, index, integration, seam or fold failure, or a mesher failure: those stop before this stage. It cannot move existing vertices, change the field or choose another integration round. Existing topology checks, triangle area/orientation checks, intersection checks, coverage gates and quad/solver gates still apply to the resulting mesh. Their thresholds are unchanged. Restored triangles receive the existing triangle checks; they do not acquire the quad size, aspect or flatness gates.
+
+However, “anything else” is too strong. Any missing corner with this endpoint pattern is filled, whatever caused the cut and however large the added triangle is. Boundary tags cannot distinguish an intended library ear deletion from some other extraction defect leaving the same pattern. A defect of that form may cease to be a corner failure; the later checks then judge the repaired mesh. This does not prove that a bad final mesh will pass those checks, but it prevents a claim that only a known library deletion can be repaired. Replay establishes repeatability, not the cause of a missing face.
+
+The amendment changes which extracted meshes can proceed to the corner/boundary checks. That is an explicit change in clean-up policy, even though the check predicates, numerical limits, statuses and budgets remain the same.
+
+The immediate helpers still stop as follows:
+
+- **`NO_CORNER`:** after restoration, at least one corner tag is missing. Examples include a corner with no direct eligible edge, a boundary detour through an interior vertex, or a cut joining non-adjacent sides. The synthetic detour check raised `NoCorner`.
+- **`BOUNDARY_ERROR`:** once all corner tags exist, a remaining open edge has endpoints with no common side. This includes extra candidates for an already restored corner, opposite-side edges and edges involving untagged interior vertices. Synthetic checks covered these cases. Existing corner tags also prevent restoration at that corner, leaving any cross-side edge for rejection.
+- **Status precedence:** `check_boundary` tests missing corners before bad edges (`:398–403`). A mesh with both defects raises `NoCorner` first. Therefore a cut across more than one corner is rejected, but is not guaranteed to receive `BOUNDARY_ERROR` specifically. Duplicate corner hits and ambiguous side tags are rejected earlier by `tag_boundary`.
+
+The dry run's disclosure is useful and includes exposure to a solved flatness result, not just inspection of an ear. I cannot establish the historical claim that no planned case ran. Taking that stated boundary as supplied, this is a prospective amendment informed by a disclosed development run, rather than evidence of tuning to a planned outcome. The earlier historical exposures remain as already recorded; I have not reopened them.
+
+### (4) Code versus text
+
+The eligibility pattern, one new corner per corner ID, exact corner coordinates and reversed shared-edge winding match step 4. Two points do not:
+
+1. The written side/corner order is not the edge-first vertex-ID order used by the code.
+2. Neither the code nor its inputs establish the amendment's assertion that it puts back only the particular triangle the library removed. The actual guarantee is a fixed response to a boundary pattern.
+
+The promised restoration counts, focused regression and `--verify` integration cannot be certified from this function alone. They belong to the later implementation review.
+
+### Required changes
+
+1. **Plan step 4, `Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md:242–250`; `field_mesh.py:382–392` — freeze one matching order and the ambiguous-edge rule.** A concrete fix preserving the stated corner order is to inspect the original boundary edges for corners 0, 1, 2, 3 in that order. For each missing corner, restore only if exactly one edge qualifies; reject multiple candidates with `BOUNDARY_ERROR`, and leave zero candidates for `NO_CORNER`. Preserve the reverse shared-edge winding. State these rules in the paragraph and keep a focused regression with deliberately scrambled vertex IDs and two candidates. This removes an array-order mismatch and makes the existing rejection of ambiguity explicit; it adds no successful candidate selection.
+
+2. **Amendment 2, plan `:525–540`, and the `restore_corners` description at `field_mesh.py:373–375` — state the guarantee accurately.** Describe the valence-based ear removal without implying a size or triangle-only test. Replace the deletion-only assertion with the exact signature-based repair rule, explicitly saying that the endpoint test does not establish the cause of a missing corner. State that the amendment changes clean-up before the unchanged checks, and that other causes with the same signature are also filled. If literal recovery of only a recorded deleted triangle is a required restriction, retain and verify a deletion record and reject unmatched candidates instead; endpoint tags alone cannot enforce that restriction. The exact-undo claim should not remain alongside the present code.
+
+### Non-blocking points
+
+- The source supports corner loss, but not the prediction about how often it will occur on K cases. Keep that prediction separate from observed results; no planned run is needed to resolve this review.
+- My probe is independent scratch evidence, not the promised checked-in regression. The later implementation checkpoint still needs the focused test, saved counts and replay, including failures.
+- The corner check currently concerns tags in the vertex array, not whether every tagged corner is used by a face. That is pre-existing boundary-helper behaviour; this function's newly added corners are used. It is not an amendment blocker here.
+- A concurrent edit added the face-order paragraph at plan `:542–547`. Its driver code (`field_to_mesh.cpp:133–148`) rotates each face to its lowest vertex and sorts the face list, preserving its winding. This does not change the vertex-ID edge order in `restore_corners` and does not resolve required change 1. The claimed cross-run vertex stability and rebuilt binary are outside this corner review and were not tested.
+- No other settled specification point was reopened. No conclusion is offered about the unfinished module or harness.
+
+### Commands run
+
+All shell commands ran from `/Users/apple/Desktop/DEV/maxwell`. Repeated inspections are grouped. Initial large output was truncated; decisive review, amendment and source sections were reread in focused ranges. No executable in `runs/_tools/bin` was run.
+
+Context and source inspection:
+
+```sh
+pwd
+rg --files -g 'AGENTS.md' -g 'ARCHITECTURE.md' -g 'IMPLEMENTER_REVIEWER_PROTOCOL.md' -g 'TASKS.md' -g '*handoff*' -g '.review-test-command' -g 'review-log.md' -g 'INCREMENT_12_P5A_FIELD_TO_MESH.md' -g 'field_mesh.py' -g 'NFunctionMesher.h' -g '!tests/rhino/**' -g '!Cobra/tests/rhino/**' -g '!**/roof/**' -g '!**/roof*' . .agents
+cat AGENTS.md Cobra/AGENTS.md Cobra/ARCHITECTURE.md Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md Cobra/TASKS.md
+cat .agents/maxwell-cai-handoff.md
+tail -n 300 .agents/review-log.md
+sed -n '3678,3781p' .agents/review-log.md
+sed -n '3782,3855p' .agents/review-log.md
+sed -n '1,105p' Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md
+sed -n '1,110p' Cobra/TASKS.md
+git diff -- Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+git status --short
+git -C Cobra/runs/_tools/Directional rev-parse HEAD
+git -C Cobra/runs/_tools/Directional status --short
+cat Cobra/runs/_tools/bin/build_record.txt
+```
+
+Focused `rg -n` searches covered amendment headings, restoration, boundary/corner statuses, `simplify_mesh`, valences, `isEar`, `generate_mesh`, `to_polygonal` and `unify_edges`. Additional `rg --files -g AGENTS.md` searches covered `Cobra/src`, `Cobra/scripts` and the pinned Directional clone; no additional rules were found there. `nl -ba` / `sed -n` reads covered:
+
+```text
+Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md: 1–285, 315–350, 339–465, 515–550
+Cobra/src/facade_copilot/field_mesh.py: 1–155, 1–300, 300–530 (scope assessment only outside the boundary helpers)
+Directional/include/directional/NFunctionMesher.h: 175–245, 300–475, 475–600, 658–705
+Directional/include/directional/mesher.h: 25–100
+Directional/include/directional/dcel.h: 705–782
+Directional/include/directional/read_raw_field.h: 30–110
+Cobra/scripts/exploratory/p5a/field_to_mesh.cpp: 1–95, 125–235
+```
+
+A lookup of `Directional/include/directional/FunctionDCEL.h` failed because that path does not exist; the implementation was then located and read in `dcel.h`. One chained inspection stopped at that failed lookup; its later build-record read was rerun separately. No finding depends on the failed lookup. The binary input-format inspection was preparatory; no binary or surface case was subsequently run.
+
+Synthetic checks and identity checks:
+
+```sh
+git status --short > /private/tmp/cobra_p5a_amendment2_status_before.txt
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_amendment2_probe.py > /private/tmp/cobra_p5a_amendment2_probe.log
+cat /private/tmp/cobra_p5a_amendment2_probe.log
+shasum -a 256 /private/tmp/cobra_p5a_amendment2_probe.py /private/tmp/cobra_p5a_amendment2_probe.log Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md Cobra/src/facade_copilot/field_mesh.py Cobra/runs/_tools/Directional/include/directional/NFunctionMesher.h
+git status --short > /private/tmp/cobra_p5a_amendment2_status_after.txt
+cmp /private/tmp/cobra_p5a_amendment2_status_before.txt /private/tmp/cobra_p5a_amendment2_status_after.txt
+```
+
+The probe was written with a quoted here-document under `/private/tmp`. It extracts and executes only the reviewed boundary helpers, tag dataclass and corner-side constant from the source's syntax tree. It uses no project surface classes or unfinished pipeline functions. Its first run exited 0; all synthetic assertions passed. The first repository-status comparison passed, and the three reviewed source digests were unchanged at that check. The final comparison differed: untracked `Cobra/scripts/increment12_p5a.py` appeared, and the plan digest changed to `8e5b69dac1f2334f5f01600308fac1c4551444d2dfa5a5ad6fd09ec94909b10d`. I reread step 4 and Amendment 2: the reviewed corner rules and claims were unchanged; a face-order paragraph had been added, noted above. The module and pinned mesher digests stayed unchanged. I did not open the new harness file. I made no repository edits; I do not claim that concurrent repository state stayed unchanged throughout.
+
+Reviewed SHA-256 values:
+
+```text
+plan:    519f7db0502428f91d283f996ba0b76f29cf4af26a600b3b353ef1ffc1753269
+module:  b0905b58014c3c5e063e6e11fa87f8c624b1f0698aba8543b05bc23070d59c7f
+mesher:  52c6e2baddcb3a0a2a10118dbcc942c5b62acf9e3e8b9ae948c674af5d79faa9
+probe:   7dd7be067bdb4a07959cc72e9d686260be774a36407efae97b666168b1b5ab45
+log:     d963e4a8d00d3b4e5303f4998213c02cb627a311a82a40a189b8c8658b50a95b
+```
+
+This verdict was written with a quoted here-document to `/private/tmp/cobra_p5a_amendment_2_review.md`. A final standard-input invocation of the same absolute Python interpreter checked its heading, verdict, required sections and excluded wording; final shell checks hashed the verdict, compared repository status and checked that the pinned clone remained clean. The concurrent-change follow-up used `diff -u` on the two status files, repeated `shasum -a 256` on the reviewed files, reread plan lines 1–15, 229–252 and 521–565, and read driver lines 125–165. A final standard-input Python invocation updated only this temporary verdict and repeated its structure and wording checks. `.agents/review-log.md` was not edited.
+
+## 2026-10-30 — Increment 12 / P5a Amendment 2 re-review
+
+**ACCEPTED**
+
+Both required changes from the first Amendment 2 review are resolved. The code and step 4 now agree on corner order and explicit rejection of multiple candidates. The amendment and function description now correctly describe a boundary-pattern repair, including its inability to establish why a corner is missing. This accepts the narrow amendment; it does not certify the remaining module, harness, replay implementation or planned results.
+
+I read the root and Cobra working rules, readiness review 4, the Amendment 1 review and the first Amendment 2 verdict. Checks used my own synthetic arrays only. No planned case, roof data, `tests/rhino/`, suite, built program, build, installation or network access was used. All writes were under `/private/tmp`; the repository was left unedited by me.
+
+### (1) Pinned library's simplification
+
+**Accurate as revised.** The Directional clone is clean at `25738730958f0bfa68289ae628a5cd3c4b719d61`.
+
+`NFunctionMesher.h:500–549` computes vertex valences from valid halfedges, including the target of boundary halfedges. It invalidates a face when fewer than three of its vertices have valence greater than two. It disconnects surviving neighbours and invalidates boundary vertices along the removed face. There is no size, area, proximity-to-corner or triangle-only condition. Thus the revised description at plan lines 527–534 is supported. Later removal/unification of eligible low-valence vertices (`:563–579`; `dcel.h:713–747`) is a separate possible source of lost vertices. Not every degree-two vertex is removed: the unification also tests validity and `!isEar`.
+
+`mesher.h:52–77` extracts, simplifies, then returns the simplified polygon mesh. Corner loss is a supported mechanism. Neither the source nor the final simplified output proves which operation removed either reported dry-run corner. The amendment now says this explicitly. I did not reproduce the disclosed paraboloid run or its numerical results.
+
+### (2) What is restored; exactness, winding, order and multiple candidates
+
+**It does not restore only a recorded deletion, and no longer claims that guarantee in the reviewed sections.** Any missing corner with the eligible endpoint pattern is filled, regardless of cause or size. My clipped synthetic polygon, which never passed through Directional, is filled and passes the immediate boundary check. This confirms the limitation now disclosed at plan lines 542–547 and in the function docstring.
+
+The rule itself is exact and deterministic for the same numbered inputs:
+
+- `field_mesh.py:384` captures the original open edges: unordered vertex pairs used exactly once. Added edges never enter the candidate set.
+- Corners are processed in order 0, 1, 2, 3 (`:385`). An existing corner tag prevents insertion. Candidates must have two ordinary side tags equal to the two distinct sides meeting at that corner (`:388–389`); interior vertices and other corner vertices do not qualify.
+- Zero candidates leaves the corner missing. More than one raises `BoundaryError` immediately (`:390–391`), rather than choosing an edge. Exactly one adds the copied coordinate `tri.V[tri.corners[c]]`, its corner tag and one triangle. Existing positions and faces are preserved. At most four vertices and four triangles are added.
+- If the surviving face uses the edge as `a → b`, the added triangle is `[b, a, new]` (`:393–397`). The shared edge is therefore traversed in opposite directions. This preserves local orientation; agreement with the surface normal remains a later check.
+
+Independent checks passed for 64 clipped-octagon variants with scrambled vertex IDs and both windings. They checked corner append order, exact corner coordinates, unchanged original data, reversed shared-edge traversal, repeatability and no further additions on a second call. Separate checks rejected multiple candidates with either input face order and with renumbered vertices. No successful choice depends on candidate ordering. Focused checked-in regressions for winding, scrambled numbering, two candidates and zero candidates are present at `Cobra/tests/test_field_mesh.py:227–262`; I inspected these without importing or running their fixtures.
+
+“Exact” here means the specified coordinate copy and connection rule. It does not mean recovery of the original deleted geometry, a curved boundary arc or a particular deleted library face.
+
+### (3) Failure visibility, tuning, gates and remaining stops
+
+**A real extraction defect with the same pattern can lose its missing-corner failure status.** Endpoint tags cannot distinguish its cause. The amendment now discloses this rather than presenting the repair as deletion-only. Later gates judge the repaired mesh; they do not prove that the missing region was a harmless library deletion.
+
+This explicitly changes clean-up and which meshes proceed. The rule has no size threshold, outcome-dependent option, retry or choice between repaired and unrepaired results. It reads no solver score, coverage or flatness. With the code frozen before planned cases, there is no candidate-selection mechanism here. The unchanged gate predicates and limits apply to different geometry; measured coverage, its mesh-derived sampling scale, counts and eventual solver results can consequently change.
+
+The amendment cannot repair a preceding field, index, seam, integration, fold or mesher failure. The existing topology/orientation checks, triangle area and facing checks, crossing checks within their stated scope, coverage requirements and quad/solver gates still apply. Restored triangles receive the triangle checks; they do not become subject to quad-only size, angle, aspect or flatness limits. Those existing limits do not guarantee detection of every possible extraction defect. Saved mesher output, restoration counts and clean-up replay make the intervention inspectable; their harness implementation remains outside this review.
+
+Remaining stops are precise:
+
+- **`NO_CORNER`:** restoration finishes but at least one corner is still absent. Examples are a boundary detour through an interior vertex, a cut between non-adjacent sides, or no eligible direct open edge. My detour check raised `NoCorner`.
+- **`BOUNDARY_ERROR`:** a missing corner has multiple eligible edges during restoration. It also arises after all corner tags exist if any remaining open edge has endpoints without a common side, including opposite-side or interior endpoints. An existing corner is never inserted again to rescue such an edge. Synthetic checks covered these cases. Earlier ambiguous side tagging and duplicate corner hits remain boundary errors.
+- **Precedence:** `check_boundary` checks missing corners before remaining bad edges. However, ambiguous candidates raise `BoundaryError` in `restore_corners`, before `check_boundary` is called, even when another corner has no candidate. Both behaviours were independently checked.
+
+The dry run disclosed in lines 561–564 includes a solved flatness result: it is outcome exposure on a development surface. It must not be described as a change made before seeing any outcome at all. Taking the supplied boundary that no planned case ran, this is a prospective method amendment informed by an explicitly disclosed throwaway run. I cannot independently verify that historical boundary, and have not inspected planned data to try. Acceptance relies on it; it offers no permission to add another repair after seeing a planned outcome.
+
+### (4) Code versus text
+
+**The two required changes are resolved in the requested locations.** Step 4, lines 242–248, matches `restore_corners:372–399`: original open edges, corner order 0–3, one candidate only, exact corner position, reverse shared-edge winding and explicit rejection of ambiguity. The revised Amendment 2 section and docstring accurately disclose the cause-independent repair and the change to clean-up before unchanged checks. Neither reviewed description asserts literal recovery of a known deleted triangle.
+
+**The face-order paragraph is mechanically correct, with a limited scope.** `field_to_mesh.cpp:135–148` rotates each face to its lowest vertex ID, lexicographically sorts the face list, and writes corresponding degrees and padded connections. Rotation preserves winding; sorting preserves face contents. My source-level model checked 360 permutations/rotations and confirmed that reversed winding remains distinct. This removes face-list and starting-vertex differences when vertex IDs and oriented cycles already agree. It cannot fix different vertex numbering, coordinates, winding or topology, or by itself guarantee that every later numerical calculation repeats. The reported cross-run vertex stability is an observation from the disclosed run, not a general library guarantee; I did not test the built binary.
+
+### Required changes
+
+None within this narrow re-review.
+
+### Non-blocking points
+
+- **Status wording, plan lines 548–550:** qualify “a mesh with both defects reports `NO_CORNER` first” as applying inside `check_boundary` to missing corners plus remaining bad edges. Multiple candidate edges fail earlier with `BOUNDARY_ERROR`, even if another corner is missing. The explicit ambiguity rule and code are correct; this imprecise parenthesis does not enable a successful result.
+- **Opening summary, plan lines 10–12:** “puts back corner triangles the library's simplification deletes” remains looser than the corrected amendment. “Applies the fixed corner-boundary repair described below” would avoid suggesting an exact inverse. The amendment's operative text now states the limitation clearly.
+- The dry-run observations, saved restoration counts, complete replay and later gates still need their implementation checkpoint. This review supplies no evidence of planned-case success and reopens no other settled point.
+- Concurrent work changed the module's whole-file digest and added untracked `Cobra/tests/test_increment12_p5a.py` during this review. The reviewed restoration and boundary helpers were reread and are unchanged from the initial inspection. I did not open the new test or the harness. The plan and pinned mesher digests stayed unchanged.
+
+### Commands run
+
+All shell commands ran from `/Users/apple/Desktop/DEV/maxwell`. Repeated inspections are grouped below. Some initial combined output was truncated; decisive sections were reread in focused ranges.
+
+```sh
+pwd
+git status --short
+cat AGENTS.md
+cat Cobra/AGENTS.md
+tail -n 320 .agents/review-log.md
+rg -n '^## .*P5a|^## .*Amendment' .agents/review-log.md
+sed -n '3678,3855p' .agents/review-log.md
+sed -n '3970,3993p' .agents/review-log.md
+sed -n '4010,4050p' .agents/review-log.md
+cat Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md
+if test -f .agents/maxwell-cai-handoff.md; then cat .agents/maxwell-cai-handoff.md; fi
+git -C Cobra/runs/_tools/Directional rev-parse HEAD
+git -C Cobra/runs/_tools/Directional status --short
+rg --files --hidden -g AGENTS.md Cobra/src Cobra/scripts Cobra/runs/_tools/Directional
+rg -n 'corner|restore|scrambl|candidate' Cobra/tests/test_field_mesh.py
+rg -n 'restor|raw mesher|counts|replay|verify|crossing|triangle|area' Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+```
+
+`nl -ba` piped to `sed -n` read these exact files/ranges (overlapping repeat reads grouped):
+
+```text
+Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md: 1–16, 220–275, 358–380, 452–467, 510–610
+Cobra/src/facade_copilot/field_mesh.py: 1–85, 290–450 (only boundary helpers assessed)
+Cobra/runs/_tools/Directional/include/directional/NFunctionMesher.h: 475–605
+Cobra/runs/_tools/Directional/include/directional/mesher.h: 30–90
+Cobra/runs/_tools/Directional/include/directional/dcel.h: 710–755
+Cobra/scripts/exploratory/p5a/field_to_mesh.cpp: 115–165
+Cobra/tests/test_field_mesh.py: 214–285 (only corner regressions assessed)
+```
+
+The scratch probe was created using a quoted here-document at `/private/tmp/cobra_p5a_amendment2_review2_probe.py`. It extracts only the reviewed helpers, tag dataclass, exceptions and side-pair constant from the module's syntax tree, and executes them with synthetic arrays. It imports no project surface classes or harness. The first run exposed an error in my detour fixture: closing its triangular cycle accidentally created a qualifying edge. A standard-input invocation of the same absolute Python interpreter added an interior vertex to that scratch fixture only. The corrected run passed every assertion. This was a test-fixture correction, not a code change.
+
+```sh
+git status --short > /private/tmp/cobra_p5a_amendment2_review2_status_before.txt
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_amendment2_review2_probe.py > /private/tmp/cobra_p5a_amendment2_review2_probe.log
+cat /private/tmp/cobra_p5a_amendment2_review2_probe.log
+shasum -a 256 Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md Cobra/src/facade_copilot/field_mesh.py Cobra/runs/_tools/Directional/include/directional/NFunctionMesher.h Cobra/scripts/exploratory/p5a/field_to_mesh.cpp /private/tmp/cobra_p5a_amendment2_review2_probe.py /private/tmp/cobra_p5a_amendment2_review2_probe.log
+git status --short > /private/tmp/cobra_p5a_amendment2_review2_status_after.txt
+diff -u /private/tmp/cobra_p5a_amendment2_review2_status_before.txt /private/tmp/cobra_p5a_amendment2_review2_status_after.txt
+```
+
+The status comparison detected the concurrent new test noted above. The module's digest changed from `af854d2ba35d3908148abd21b69fd66560cd8c40344118061401098292391c86` to the value below; the final probe used the latter version, and the reviewed helpers were unchanged on rereading. Reviewed SHA-256 values:
+
+```text
+plan:   e41fede507a559db8a3e80aa0c5935edb070babeac3ac5c841d9bb5b0ed4eaf9
+module: 9f359e7460be2268a1107dcaa4cad4a1b4c8f9f6164612815d3c1a69cb0f2eb4
+mesher: 52c6e2baddcb3a0a2a10118dbcc942c5b62acf9e3e8b9ae948c674af5d79faa9
+driver: c7a3da7173f15a64d48436c662977a81b7a45d83cbe882de18062d034946b622
+probe:  485c4cfd47df8126c710f0ecec3126b6babcd6b6410ed120b429ae1712ab5bf9
+log:    d886de61c617abd7625276f4b8bf30c499769e6b100ef1b68bae47c65de85357
+```
+
+This verdict was written with a quoted here-document to `/private/tmp/cobra_p5a_amendment_2_review_2.md`. Final checks used the absolute Python interpreter to validate its heading, verdict, required sections and excluded wording, compare current reviewed helper definitions with the reviewed text, and print the current file digests; shell checks hashed the verdict and checked the pinned clone's status. No repository file was written.
+
+## 2026-10-30 — Increment 12 / P5a implementation and results review 1
+
+**REPAIR REQUIRED**
+
+| Criterion | Verdict | Evidence |
+|---|---|---|
+| 1. All five K controls integrate without folds, mesh, clean up and pass setup | **NOT MET; implementation defect prevents acceptance** | All five integrate without folds at round 0. Four reach solving. K_T4 deterministically produces an exactly collinear triangle during clean-up and stops. This is not evidence that its extracted geometry cannot be triangulated. Findings 1–2. |
+| 2. Solve results reported, feasibility unknown | **Numerical table agrees; reporting/verification repairs required** | Nine public solves: three `QUALIFYING_ONLY`, six `NOT_SOLVED`; no `SOLVED`. Independently reproduced the reported triangle-facing failures. Export checks preserve the negative result, but several saved diagnostics and summaries are unchecked. Findings 3–8. |
+| 3. C/B/roof outcomes and stages reported | **Negative fold result supported; additional claims incomplete** | Both roof cases verify with the current verifier. Allowed JSON records show eleven nonzero scores each: C 71 to minimum 53 at round 9, ending 55; B 57 to minimum/terminal 25. No meshing or solving is warranted. Singular-point/distance claims are not independently auditable through the permitted JSON. Findings 6, 8, 10. |
+| 4. Licences recorded; no GPL-only dependency | **Scoped dependency choice supported; inventory incomplete** | Clean Directional pin, MPL headers, Eigen notices and installed GMP dual-licence header agree with the declared route. The promised notice/inventory material is not preserved in the run bundle. No shipping approval. Finding 11. |
+| 5. Verifiers, canonical suite, earlier evidence, independent verdict | **FAIL** | Both official P5a verifier commands return PASS without flags, but refreshed-hash full-copy attacks also return false PASS. Earlier public P1c folder verifies PASS. Canonical suite result is recorded below. Earlier private evidence was not separately inspected or replayed. |
+| Frozen steps, gates and scope | **PARTIAL** | Triangulation, K/C rules, T3 exception, dual conversion, fold categories, weight-update formula, boundary restoration, quad-only handoff, gate thresholds and coverage schedule largely follow the freeze. The projection plane, clean-up robustness, evidence enforcement and lifecycle/accounting contracts do not fully do so. No repository edits, builds, installs, commits or network operations were performed. |
+
+A negative scientific result can pass this checkpoint. These runs cannot pass the implementation checkpoint yet: a reproducible clean-up defect affects a gated control, another clean-up calculation differs from the frozen rule, and the verifier accepts contradictory evidence. Preserve the first official folders as historical evidence. Do not change gates, tolerances, cases, weights, budgets or select a better round in response to these results.
+
+### Numbered findings
+
+1. **K_T4's clean-up defect is confirmed, but the reported ear diagnosis is wrong.**
+
+   **Location:** `Cobra/src/facade_copilot/field_mesh.py:473–498`; Results item 4, spec lines 650–655.
+
+   **Problem:** `_inside` uses unprotected floating sign tests, and `ear_clip` appends the last three vertices without checking them. The offending triangle was not accepted as an ear with a slightly positive turn. It was the unchecked final remainder.
+
+   **Reproduction:** My public-only replay obtains 88 quads and 62 triangles, 150 faces total. Restored-input polygon 113 is `[126,141,142,143,128,127]`. The algorithm clips `[127,126,141]`, `[127,141,142]`, then `[127,142,143]`; their 3D areas are approximately 1.32265, 0.66170 and 0.66358 m². It then appends `[143,128,127]`, whose 3D cross product and area are exactly zero. Vertex 128 is on segment 127–143, at fraction 0.3196563193. For the preceding ear's inside test, the three cross products for this point are `0.4236569269`, `0.9016943998`, and `-1.1102230246251565e-16`. The last rounding error excludes a point on the ear boundary. Source and trace are in `/private/tmp/cobra_p5a_trace.py` and `cobra_p5a_trace_detail.log`.
+
+   **Concrete fix:** Use robust orientation/point-on-edge predicates so a boundary point prevents this ear, preserve the frozen first-valid-ear order and all vertices, and validate the terminal triangle. Failure to find a valid split must be `SPLIT_ERROR`, with the source polygon recorded. Merely turning this particular failure into another status is insufficient: correctly handle valid polygons with collinear boundary vertices. Add a synthetic regression with a collinear side, vertex rotations/renumbering and a non-axis-aligned plane; check positive triangle areas, covered polygon area and unchanged boundary. Correct Results item 4. Keep the later area/facing gates unchanged.
+
+   **Run requirement:** A new disclosed public run folder is required after the clean-up repair; do not overwrite K_T4 or silently continue its original attempt. No new roof integration is required for this downstream repair.
+
+2. **The plane used for clipping and convexity is not the frozen best-fit plane.**
+
+   **Location:** `field_mesh.py:454–466`, used at `:483` and `:514`; spec step 4.4–4.5.
+
+   **Problem:** The code computes the polygon's Newell normal, then projects onto its perpendicular plane. It computes an SVD but uses only its first direction; it does not use the least-squares plane normal, `Vt[-1]`. For a warped polygon these planes differ. This can change ear selection and whether a quad is split, hence connections, locks, chains, coverage sampling and solve results. A function name and the presence of an SVD do not establish the prescribed plane.
+
+   **Reproduction:** The independent synthetic polygon `[(0,0,0),(4,0,0),(4,3,2),(1,4,-1),(0,2,0)]` gives a 3.25028° angle between the two normals (`cobra_p5a_probe.log`). This is an algorithm difference, not a changed gate tolerance. Cobra's existing `planarity.py:1–16` explicitly defines its best-fit plane as the orthogonal least-squares plane, supporting this interpretation of the frozen term.
+
+   **Concrete fix:** Use the actual best-fit plane, orient its basis consistently with the polygon winding, and specify deterministic handling of an ill-defined plane. Retain the frozen vertex-order and split-diagonal rules. Test a warped polygon and warped quads against an independent least-squares projection, as well as planar cases. Do not choose the plane that produces a preferred outcome.
+
+   **Run requirement:** New public evidence is required because the cleaned problems can change. The roof stops before this operation.
+
+3. **Stopped-case statuses and stage transitions are not reconciled.**
+
+   **Location:** `scripts/increment12_p5a.py:787–871`, especially `:824–852`; `:655–664`, `:911–919`.
+
+   **Problem:** Case/ledger/result status strings are compared, but their agreement is treated as enough. Clean-up replay compares against `clean.json`, not against the case's stopping status. A `TIMEOUT` or `ERROR` bypasses geometric re-judging even when completed geometry is present. The verifier does not require the stages implied by the status, validate allowed transitions, reconcile skipped stages, or derive `k_pipeline_passed` again.
+
+   **Reproduction:** In a complete public copy, I changed K_T4's case, ledger and summary to `TIMEOUT`, `why="solve"`, and set `k_pipeline_passed=true`. I left its actual clean-up failure, stage history and absence of a solver input unchanged. With both levels of hashes refreshed, full `verify()` returned `ok=true`, no errors and no flags (`false_stop` in the tamper log).
+
+   **Concrete fix:** Implement status-specific required stages/files and transitions. Derive failure labels from replayed stage outcomes; compare clean status/reason to the case; require a passed clean/setup result before any solve or solve timeout. Treat a timeout without the corresponding started/timed-out stage as contradictory. Recompute the pipeline summary. Test false negative statuses as well as false `SOLVED` statuses.
+
+   **Run requirement:** Verifier repair and re-verification do not require another numerical attempt. Preserve the original outcomes.
+
+4. **Required evidence is optional in the verifier, and saved identities are self-declared.**
+
+   **Location:** harness `:155–159`, `:673–707`, `:745–785`, `:812–845`, `:890–901`.
+
+   **Problem:** Missing `triangulation.npz` makes `_verify_case` return successfully. Missing mesher maps/output skip their comparisons. Source checks iterate the saved source list without checking its completeness; source/program differences from the current reviewed files only produce flags. The field replay uses saved `mesh.off` rather than a newly written OFF from the rebuilt triangulation, and no comparison binds that OFF to the rebuilt mesh. Triangulation `nu/nv`, field-file header and several metadata dimensions are not checked. A manifest detects changes only until the hashes are refreshed.
+
+   **Reproduction:** The `missing_inputs` full-copy attack removes K_T4's triangulation and clean record and supplies a contradictory field timeout. The separate required-evidence probe removes K_T4's two mesher maps, integer IDs and all three mesh-output arrays, while retaining its claimed successful extraction/clean-up failure. The `missing_source` attack deletes the saved harness and its source-list entry. Results are recorded below. These are small local edits to full copies, not a replacement implementation or wholesale rewrite.
+
+   **Concrete fix:** Require an exact, reviewed inventory, with mandatory evidence conditional on the actual stopping stage. Rebuild the OFF input from the checked triangulation for replay, and compare saved OFF/header/count data. Require complete mesher inputs and outputs whenever extraction succeeded. Fail closed on source/program identity differences for certification of the current implementation. If historical versions are to be verified, make that an explicit reviewed-version mode with a clearly reported version; do not silently treat changed code as current certification. Missing required data should return a structured verification failure, not success or an uncaught exception.
+
+   **Run requirement:** Mostly verification-only. Restore or regenerate missing reporting evidence into a labelled supplement; never pretend it was recorded before the first run. The original official files inspected here are present; the finding is an enforcement failure, not an allegation that they were deleted.
+
+5. **The verifier accepts false summary values and ignores many claimed measurements.**
+
+   **Location:** harness `:643–651`, `:849–872`, `:907–924`; field replay `:673–688`.
+
+   **Problem:** Only each result entry's ID/status and the total charge are reconciled. Counts, start values, final values, gates, round scores, singularities and per-case charges in `results.json` need not agree with `case.json`. Even the case record's counts are not compared against the replayed clean record. Re-judging checks final float-valued measures, but ignores integer/dict/string/None measures, `coverage`'s three-level record and refinement changes, fresh `rows`, starting measures, saved field-check scalars, singularities/cycles summaries and the solver record's stop/iterations/qualification. Field replay recomputes a good residual, but never checks that the saved residual/root flag/minimum root claims match it.
+
+   **Reproduction:** The `summary` full-copy attack sets K_T1's summary quad count to 999999, flatness to 42 and round score to 999, and sets the failed K pipeline to passed. Full verification returns PASS with no flags. The `diagnostics` attack changes the saved start, singularities, fresh-row summary, folded/zero IDs, field-check file and solver stop/iteration record; see the command results below.
+
+   **Concrete fix:** Rebuild complete summary entries from checked case records and compare every value with the frozen integer/float rules. Compare complete fresh row/gate/coverage records, start measurements and field diagnostics. Cross-check the solver summary against `solver.json`; where a termination claim cannot be reconstructed without a solve, state the limit and check its internal consistency with retained history. Preserve timing as measured evidence, but reconcile its duplicate records. Do not infer correct saved diagnostics merely from a successful replay.
+
+   **Run requirement:** No solve is needed to repair these checks or regenerate deterministic diagnostics from unchanged geometry. Use a disclosed reporting supplement/new evidence package rather than editing the first official folder.
+
+6. **Round-history and integer comparison checks are weaker than the freeze.**
+
+   **Location:** harness `:172–176`, `:695–743`, `:759–765`; driver `field_to_mesh.cpp:85`, `:103–122`; harness `:514–537`.
+
+   **Problem:** Directory names, aggregate fold counts and weight updates are checked, but record `round` numbers, folded/zero triangle ID lists and their correspondence to the actual functions are not. Updates trust each saved `face_edges.txt` instead of binding it and `edges.txt` to the triangulation/driver ordering. Saved singularity files are not compared with matching replay. Matching, cycle integer fields and the integer transformation matrix are loaded as floats, so `_same` applies a relative tolerance rather than exact integer comparison. Array checking accepts any nonempty number of `(u,v)` rows, rather than explicitly requiring one per whole-mesh triangle. `--match-only` returns 0 even if its explicit cycle check finds bad interior cycles.
+
+   **Reproduction:** `_same` accepts a matching entry increased by `1e-13`; the full required-evidence probe includes that fractional matching edit. The diagnostics attack substitutes nonempty fold-ID lists in a recorded zero-fold round. Source inspection shows the unchecked edge-map and record-number paths. The successful public cases and roof's last-round replay do not demonstrate that every such input is enforced.
+
+   **Concrete fix:** Parse/validate integer columns as integers and compare them exactly, including sparse matrix indices/values and matching. Rebuild edge and face-edge ordering, compare round indices and ID arrays, compare replayed singularities/cycle summaries, validate exact function dimensions, and make an unsuccessful cycle check explicit in match-only replay. Check required success predicates independently of matching equality. The freeze requires deterministic integration replay of the kept round, not eleven new solves during every verification; do not invent that additional requirement to address these simpler omissions.
+
+   **Run requirement:** Verification repair only for the recorded successful integrations. If a repaired check exposes an actual numerical-stage mismatch, stop and disclose it before deciding whether a fresh run is needed.
+
+7. **Budgets, interrupted charges and resume handling do not implement the stated contract.**
+
+   **Location:** harness `:424–457`, `:477–493`, `:565–579`, `:585–606`, `:624–638`, `:802–808`; `stage_solve:314–318`.
+
+   **Problem:** The parent kills the whole solve stage at 600 s, including startup/writing; `SOLVE_ALLOWANCE_S=660` is used only while verifying recorded times. The solver has no 600 s deadline in this wrapper. Timeout charges use measured elapsed time, which can be less than a full slot (notably the remaining field-design slot after preparation); interrupted accounting charges *every begun stage* its full slot, including already completed stages, because `stages.jsonl` contains only starts. For meshing interruption there is no mesher-start entry until after `_round` returns, so the running stage can be misidentified. Verifying times above the allowed maximum merely adds a flag; the frozen 1.1 boundary is not enforced. Ordinary exceptions in parent-side judging/accounting can leave a `running` attempt instead of a staged `ERROR`. Stage records do not preserve the requested explicit return codes/booleans consistently.
+
+   Resume checks unknown case IDs and orphan directories, but does not validate the frozen plan, saved source/program identity, existing ledger entry schema, per-file hashes or completed case consistency before continuing. The per-case `files` dictionaries are not checked by `verify` either.
+
+   **Reproduction:** In a full temporary copy I replaced K_T1's ledger digest for `final.txt` with `not-a-valid-digest`, removed the manifest, and invoked `create(..., resume=True)`. It accepted the damaged ledger, skipped every case and sealed the folder, preserving the invalid digest. No new case ran. The `zero_charge` attack changes all recorded stage seconds and charges to zero while leaving the recorded solver times intact; see results below. Existing tests explicitly assert the overcharge of all begun stages, so they encode the current mistake rather than the frozen accounting rule.
+
+   **Concrete fix:** Persist start, completion, return value and measured duration incrementally for every stage/round. Charge completed work at recorded duration and only unfinished work at its full slot; make the integration/mesher marker recoverable for interruption. Enforce the solver deadline separately from its 660 s outer allowance without changing frozen solver numerics. Validate ledger/source/settings/files before any resume launch. Fail on charges/times/transitions outside the declared rules and catch/report ordinary errors with their stage. Add failure/timeout/interruption/resume regressions without running a long numerical case.
+
+   **Run requirement:** The present completed cases are far below their slots; these issues do not explain their negative numerical results. Correct accounting/reporting without rerunning them. New executions must use the repaired lifecycle.
+
+8. **Several required saved measures/steps are absent or mislabelled.**
+
+   **Location:** harness `:228–274`, `:540–545`, `:561–564`, `:398–401`; module `:532–555`; spec `:275–277`, `:386–426`.
+
+   **Problem and reproduction:**
+
+   - `mesher_by_sides` counts the faces *after corner additions*. K_T4 and C_T4 have 12 raw mesher triangles, but report 15; K_T2 has 5 but reports 8; K_T1 has 4 but reports 5. The differences exactly equal restored corners. These are incorrectly attributed to the mesher. Final quad/triangle counts in the Results table are correct.
+   - Singularities and cycle summaries are copied to `case.json` only after a kept/meshed round. Both `FOLDS` roof case records therefore omit them, even though the driver writes singularity files before integration. Saying the singular points were not recorded anywhere overstates this gap; the missing part is their summary and verification.
+   - The evidence has the raw mesh, final compact solver input and face-origin arrays for successful clean-up, but not each intermediate clean-up result. Boundary tags/placement, polygon cuts and face maps disappear on an early clean-up stop such as K_T4. The required per-step saved evidence is incomplete.
+   - The implementation saves diagonal-distance maxima, not the per-panel diagonal distances and corresponding validity marks specified by the P1c reporting rule. Complete solver defaults are implicit in archived code rather than explicitly listed in the pre-run settings record.
+
+   **Concrete fix:** Count raw degrees before restoration; keep restoration/cleaning counts separate. Save and verify singularities for every field that reaches matching, regardless of later success. Preserve the requested stage snapshots/maps even on failure. Record per-panel diagonal diagnostics/validity and the complete frozen solver configuration. Generate omitted deterministic measurements from original evidence in a labelled supplement; do not claim they were present in the original run.
+
+   **Important qualification:** The frozen “Measures” paragraph does **not** actually specify per-fold boundary distances, nearest-singularity distances, a 2 m threshold, or a distance metric. Results item 7 incorrectly says it does. Such measures are useful post-run diagnostics, but must not become new retrospective acceptance criteria. The missing singularity summary *is* covered by the frozen measures.
+
+9. **The regression suite does not exercise several promised failure paths.**
+
+   **Location:** `tests/test_increment12_p5a.py`, especially `:161–360`; `tests/test_field_mesh.py:279–294`; spec `:472–483`.
+
+   **Problem:** The tests include useful real-driver replay and substitution checks, but no test forces a failed root conversion or failed field solve that still supplies finite unit vectors. They do not exercise the observed boundary-collinear final remainder, the actual best-fit plane, a false stopped status, omitted mandatory evidence/source entry, damaged resume ledger, fractional integer data or contradictory summary/coverage records. There is no direct regression for a later fold-free round wrongly kept or substituted matching. Tests of `_same` using two integer arrays do not test the float parsers used for matching and sparse integer maps.
+
+   **Reproduction:** The full-copy attacks above pass despite the existing checked-in tests; the simple polygon test and wholly collinear polygon test miss a valid polygon with a collinear boundary subset.
+
+   **Concrete fix:** Add focused regressions for the actual contracts in findings 1–8, including controlled driver failure injection or small extracted numerical-check helpers. Keep gate constants and tolerances fixed. Passing the broad smoke suite is necessary but cannot substitute for these checks.
+
+10. **Results are mostly faithful, but the diagnosis and additional roof claims need correction or support.**
+
+   **Location:** Results table and items 1–7, spec `:608–673`.
+
+   **Confirmed:** The table's statuses, kept rounds, final counts and rounded flatness values agree with the saved case records. The public verifier independently re-judges the nine exports. The exact folder charges are 253.55 s and 491.59 s, consistent with the rounded 254/492 s. K_T3 and C_T3 have identical constraints and numerical results. All public scores are zero at round 0. C_T6's record lists eight interior singular vertices. The six stated stalls have stop reason “no acceptable step” at 8–28 iterations. Their feasibility remains unknown.
+
+   My independent public checks find no initially reversed retained triangle; final reversed counts are 2/22/4 for K_T1/K_T2/C_T4, exactly as reported. Maximum vertex displacements for these three are 1.95766/0.94390/0.40357 m. Both K_T1 and K_T2 have zero sliding vertices. Thus “up to 2.0 m” and “failed only triangle facing” are accurate for these three. Other stalled cases also acquire reversed triangles (4 on K/C_T3, 23 on K_T5, 17 on C_T5), as their failed-gate table already indicates.
+
+   **Required corrections:** Replace the K_T4 explanation with finding 1. Correct the scope of the supposedly required distance measures and the missing-singularity statement (finding 8). Report the raw mesher counts correctly. The opening “Not run” statement is stale now that Results exist.
+
+   **Privacy-limited claims:** The allowed roof JSON contains the scores and statuses, but not triangle count 13,158, weight maxima, the asserted 32/27 singular-point counts, distance definitions or the 55/83% and 54/72% figures. I did not open private triangulation, mesh, field, function or singularity files, and cannot certify those additional numbers. The official verifier's PASS does not establish them because it does not check those summaries. Source inspection shows why they may be recoverable; it is not a numerical reproduction. Supply a checked-in reproducible diagnostic script plus permitted aggregate results, explicitly labelled post-run, defining the distance, representative point, denominator, zero-area treatment and selected rounds. Two snapshots, one selected as the minimum score, support a reported pattern at those snapshots; they do not establish a trend through all rounds or a causal mechanism.
+
+   **Attribution:** The successful flattening concerns the *quad subset*. C_T4 is a curvature-field case, not a K control, although the cylinder's principal directions follow its known net. The comparison with P1c uses different connections and locks and is descriptive, not a controlled demonstration that the field caused the improvement. The Results already make the central unknown-feasibility and whole-mesh limitations clear. Do not weaken these qualifications.
+
+11. **The declared dependency inventory is not fully preserved with the evidence.**
+
+   **Location:** spec `:93–112`; `build.sh`; harness `:155–159`, `:612–620`; public bundle source list/build record.
+
+   **Problem:** The build script correctly refuses an absent, wrong or dirty Directional clone and has no download path. The weighted header differs from the pinned integration header only in the documented interface/weight substitution and guards. The clean clone is at `25738730958f0bfa68289ae628a5cd3c4b719d61`; installed GMP offers LGPL-3.0-or-later or GPL-2.0-or-later; the scoped source headers support the declared MPL route. However, the bundle does not include the promised dependency inventory/Eigen `COPYING.README` and third-party notices, nor the explicit effective exact-number conversion/defaults. `mesher_input.txt` records only N and vector size, and is not verified. The compiler record binds the program bytes, not the source bytes used to build them.
+
+   **Concrete fix:** Preserve the declared notices and dependency/build inventory, including the effective GMP conversion path/defaults, and bind reviewed source/flags/compiler/dependency pin to the recorded binaries in future build records. No installation, download or rebuild is needed merely to preserve existing local notices or describe the already pinned route. Do not imply that this review certifies every linked binary's licensing or permits distribution.
+
+### Items for the human
+
+- **Triangle flips are a design decision, not a repair to the frozen experiment.** Step 5 deliberately passes only quads to the solver with `accept=None`. Locking triangle-only vertices still allows triangles incident to moving quad vertices to turn over. The all-face export gate is doing its intended job by refusing the three otherwise qualifying quad subsets. Altering the solver's constraints/retention callback, locking shared vertices, changing the panel representation or changing the facing gate would define a new experiment. Keep the reported first-run failures. Decide separately whether and how a subsequent method should preserve the whole mesh during solving; do not call a quad-only success a whole-mesh solution.
+- **The roof's nonzero fold scores are an honest negative result for this fixed field/integration/stiffening route.** Do not extend the rounds, raise the cap, choose a lower-score round for meshing, tune the field or relax the fold rule. A different integration/field method needs a prospective design decision and its own specification/run. These data do not establish that every roof route must fail, or that eliminating folds would be sufficient.
+- **Repair boundary:** Correct clean-up and verification under the unchanged criteria, then use a new disclosed public folder. Verification-only fixes and deterministic reporting supplements need no new solves. Reuse the first roof outcome as historical evidence if stages 1–3 are unchanged; repairing downstream clean-up is not a reason to retry the roof. If any upstream input/field/integration rule changes, disclose that change and use a new roof folder as well. Review those changes before treating new results as comparable; never overwrite the first folders.
+- **No exit criterion is shown mathematically impossible by construction.** Known flat-quad nets do not imply feasibility of the extracted, differently locked problems, and the freeze correctly makes solving reported rather than required. Four controls reaching solving argues against a universal pipeline impossibility. K_T4's present deterministic failure is an implementation fault, not a theorem about the cylinder. Setup checks are necessary start-geometry checks, not feasibility certificates; initial retained-quad edge limits and ordered side placement already make the side-length bound weak on many starts. The quad-only qualification and all-face final gates test different objects, deliberately; the design problem is their mismatch during the solve, not evidence that the final triangle gate tests the wrong thing.
+
+### Non-blocking points
+
+- The fixed triangulation draws/ordering, the known-net fields, analytic public principal-direction computation, clarity weights, sphere exception, dual-pair conversion, positive-area convention, disjoint fold categories and vertex-neighbour stiffening update agree with the stated rules on inspection. The driver uses the real root-conversion boolean and checks the finite field-solve residual before normalisation. Meshing uses the live kept integration state in the same process. Corner restoration matches the accepted cause-independent amendment; it is not an exact undo of a recorded deletion.
+- The seam check covers every interior edge, which includes the specified seam edges. This is a stronger check on the intended seamless field and not evidence that any current case was wrongly rejected. However, the C++ driver can reach meshing before the parent's seam check; move that same predicate before extraction so a seam failure cannot instead manifest as a mesher failure/timeout. This changes failure reporting/order, not the seam threshold. No official seam failure was observed.
+- B constraints use the tangent of the nearest segment of the 2,001-point side polyline (`field_mesh.py:224–226`), rather than evaluating a surface derivative there. The freeze's sampled-side wording should explicitly identify this approximation. On my public synthetic query the dot product with the analytic tangent is 0.9999996916. If the intended frozen contract was the actual surface tangent at the interpolated parameter, this is an upstream divergence requiring a disclosed B_roof rerun after correction; settle the meaning from the pre-run contract, not from whether folds improve. I have not read roof geometry to quantify it.
+- Failure precedence also differs in `check_topology`: `NO_QUADS` is raised before any remaining face is checked, whereas step 4 lists face checks before the zero-quad stop. This cannot manufacture a successful mesh, but should be made explicit or brought into the stated order. Corner existence is checked against pre-compaction tags; assert that all four corners remain used in the final compact input as required by the four fixed-corner contract. The official public inputs retain their four corners.
+- Interior `(u,v)` values are approximated from a search of at most 16 original triangles, before closest-surface projection (`field_mesh.py:412–450`), rather than recovered at the projected point. They are not consumed by the current solver/gates, but should be labelled approximate reporting coordinates.
+- The crossing checker expressly omits shared-vertex pairs and coplanar overlaps; the reported scope is accurate. Passing it does not certify an unrestricted absence of intersections. Coverage uses the correct whole-domain reference, start-edge h, three refinement levels and final own-edge reach. These are sampled measures, with their limitations retained.
+- `fixed_corner_conflicts` is not called by name in setup, but the all-fixed-quad residual check duplicates its predicate at the same `1e-10` threshold; I do not count that as a missing check.
+- Build-script comments still say the explicit checks are “not yet written,” and an unused OFF writer is retained in the inventory. Correct the stale comment; this does not invalidate numerical evidence.
+
+### Commands run and results
+
+All commands ran from `/Users/apple/Desktop/DEV/maxwell` unless a command explicitly changes directory. All authored files and attack copies are under `/private/tmp`. The only roof data I manually read were `results.json`, `attempts.json` and each `case.json`, using the counts/status script below. I ran the explicitly permitted roof verifier. No roof geometry files were copied into the review output. No build, install, network operation, commit or repository edit was performed.
+
+Canonical verification, exactly as declared in `.review-test-command`:
+
+```sh
+cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q
+```
+
+Exit 0: **521 passed, 1 warning in 595.56 s**. The warning says pytest could not write `/Users/apple/.pytest_cache/v/cache/nodeids` under the sandbox; it is not a test failure.
+
+Independent evidence verification (absolute interpreter, fresh processes):
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_20261030
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_roof_20261030
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B Cobra/scripts/increment10c_p1c.py --verify Cobra/runs/increment10c_p1c_20261028b
+```
+
+All three exited 0: `VERIFY PASS`, no flags. I did not run the older P0/P1/P1b private-input verifiers under this review's privacy boundary.
+
+Public replay, metadata and synthetic probes, all with the same absolute interpreter:
+
+```sh
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_read_counts.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_probe.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_trace.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_trace_detail.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_contract_probe.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_tamper.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_required_evidence_probe.py
+```
+
+Counts/probe/trace/contract scripts exited 0. Their numerical results are quoted in the findings. `cobra_p5a_probe.py` only replays public clean-up and evaluates exported meshes; it does not run another planned solve. The contract probe re-seals a temporary copy without launching cases. Each tamper test starts with a **complete copy of the public folder**, refreshes the per-case file digests in `attempts.json` and the complete manifest, and calls the unmodified full `verify()` function. It does not patch the verifier or skip other cases.
+
+All seven full-copy attacks returned **`ok=true`, `errors=[]`, `flags=[]`**. Every script completed with exit 0. These are false passes:
+
+| Full-copy attack | Changed content | Full verification time |
+|---|---|---:|
+| `summary` | Wrong summary counts/flatness/scores and false K pipeline success | 103.75 s |
+| `false_stop` | K_T4 clean-up failure relabelled as solve timeout | 116.12 s |
+| `missing_inputs` | K_T4 triangulation and clean record deleted; false field timeout | 114.39 s |
+| `diagnostics` | False start/singularities/row/ID/field-check/solver records | 102.71 s |
+| `missing_source` | Archived harness and its source-list entry deleted | 99.56 s |
+| `zero_charge` | All stage durations and charges zero, solver times unchanged | 98.17 s |
+| Required-evidence probe | K_T4 mesher maps/IDs/output deleted; fractional K_T1 matching entry | 115.34 s |
+
+The six named copies remain under `/private/tmp/cobra_p5a_tamper_review1/`; the seventh is `/private/tmp/cobra_p5a_required_evidence_review1`. Reproduction code/logs are `/private/tmp/cobra_p5a_tamper.py`, `cobra_p5a_tamper.log`, `cobra_p5a_required_evidence_probe.py` and `cobra_p5a_required_evidence_probe.log`. The combined seventh attack establishes that both edits escape the exercised verifier paths; the separate `_same` probe also confirms the fractional-integer comparison directly. The resume-only copy is `/private/tmp/cobra_p5a_resume_review1`.
+
+Read-only inspection and identity checks (repeated inspections grouped):
+
+```sh
+pwd
+git status --short
+cat .review-test-command
+cat AGENTS.md
+cat Cobra/AGENTS.md
+cat Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md
+cat .agents/RUN_PLAN.md
+cat .agents/maxwell-cai-handoff.md
+cat Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+sed -n '1,220p' Cobra/ARCHITECTURE.md
+sed -n '1,120p' Cobra/TASKS.md
+tail -n 240 .agents/review-log.md
+sed -n '3282,3355p' .agents/review-log.md
+sed -n '3356,3459p' .agents/review-log.md
+sed -n '3460,3500p' .agents/review-log.md
+sed -n '3501,3590p' .agents/review-log.md
+sed -n '3591,3635p' .agents/review-log.md
+sed -n '3636,3677p' .agents/review-log.md
+sed -n '3678,3920p' .agents/review-log.md
+sed -n '3921,3970p' .agents/review-log.md
+sed -n '3971,4055p' .agents/review-log.md
+cat Cobra/scripts/exploratory/p5a/build.sh
+sh -n Cobra/scripts/exploratory/p5a/build.sh
+diff -u Cobra/runs/_tools/Directional/include/directional/integrate.h Cobra/scripts/exploratory/p5a/integrate_weighted.h
+git -C Cobra/runs/_tools/Directional rev-parse HEAD
+git -C Cobra/runs/_tools/Directional status --short
+git diff --stat
+```
+
+The shell syntax check passed; the header diff contains the declared weighted-interface change; the clone is clean at the declared pin. The historical handoff predates this checkpoint; the current explicit user request controls.
+
+Focused `rg`, `rg --files`, `nl -ba`/`sed`, `head`, `wc -l`, `ls`, `du -sh`, `cat` and a standard-input Python count calculation inspected the complete two implementation modules, both test files, both drivers/build script, the modified integration header, public case/solver/clean records and public source/build inventories. Supporting reads covered `test_surfaces.py` (limits/aspect/diagonal/departure), `coverage.py` (intersection/refinement/fixed-corner checks), `planarize/constrained.py` (defaults, callback, locks, normals), the P0/P1/P1b/P1c source/evidence helpers, pinned `setup_mesher.h`, Eigen `COPYING.README`, installed GMP/GMPXX headers and the unused OFF-writer header. The public bundle is about 28 MB. No manually targeted read included `tests/rhino/` or restricted roof arrays.
+
+Some initial combined reads were truncated; decisive spec, code and review sections were reread in smaller ranges. One optional inventory glob had no match, a lookup of `Directional/LICENSE.MPL2` found no file, and a process-status attempt using `ps`/`pgrep` was denied by the sandbox. None was used as positive evidence. The test runner initially printed sandbox `sysctl` permission notices; its final result is recorded above.
+
+Reviewed SHA-256 identities:
+
+```text
+spec:              cdbaaee7be303f47dd3b64e5bb35d7f498bbdd7ed292f6dc0b9e6c3cad06d4b0
+field_mesh.py:     9f359e7460be2268a1107dcaa4cad4a1b4c8f9f6164612815d3c1a69cb0f2eb4
+increment12_p5a.py:e14379691a973343b881aaa41a8b11c9bb72a73a2df7110ee5e31fb1c73109ee
+design_field.cpp:  9026b6cb005d979a544996d64e571ff47ca91be12bd897e0365ee6726320b2be
+field_to_mesh.cpp: c7a3da7173f15a64d48436c662977a81b7a45d83cbe882de18062d034946b622
+weighted header:   7d2ed18c28c5d73dcc125dacf9a17403370cf6b1e5ed45a593a98aa68d736711
+```
+
+Final checks reread and hashed the reviewed files, checked the report structure/wording and confirmed that the final short repository-status listing matches the initial listing. The six reviewed source/spec identities above were unchanged. `.agents/review-log.md` was not edited; this verdict is delivered only at the requested temporary path. Probe/log and verdict hashes were recorded by `shasum -a 256` after writing.
+
+## 2026-10-30 — Increment 12 / P5a implementation and results review 2
+
+**REPAIR REQUIRED**
+
+| Review-1 finding / exit criterion | Verdict | Evidence from review 2 |
+|---|---|---|
+| Finding 1 — collinear remainder | Partly resolved | The original K_T4 defect is fixed: 88 quads / 62 positive-area triangles reach solving in `..b`. Straight-side, tilted-plane and renumbering regressions were added. The replacement ear predicate also changes the frozen first-valid-ear rule; new finding 6. |
+| Finding 2 — best-fit plane | Resolved | `best_fit_2d` uses the centred SVD's least-squares normal, with winding orientation. The warped-polygon regression checks this plane. |
+| Finding 3 — statuses / transitions | Not resolved | Original `false_stop` is rejected. A fabricated clean-up failure and a missing mesher stage still pass; new finding 1. |
+| Finding 4 — mandatory evidence / identity | Partly resolved | Missing triangulation, mesher evidence and saved harness entry now fail; OFF is rebuilt. Program inventory and preparation metadata remain unchecked in important places; new finding 3. |
+| Finding 5 — summaries / diagnostics | Partly resolved | Original summary and diagnostics attacks now fail; fresh rows, gates and coverage are re-judged. Fractional counts, contradictory paired solver records and impossible timing still pass; findings 2 and 4. |
+| Finding 6 — rounds / exact integers | Partly resolved | Text matching now rejects fractions; round IDs, bad-triangle IDs, shapes and edge tables are checked. NPZ integer fields and JSON counts still admit fractions; finding 2. |
+| Finding 7 — budgets / resume | Partly resolved | Start/end logging, timeout minimum charges, the separate solve allowance and rejection above the allowance are improvements. Consistent zero charges, incomplete ledger inventories and parent-error accounting remain wrong; findings 4–5. |
+| Finding 8 — saved measures / steps | Resolved for the completed repaired evidence; failure paths remain qualified | Raw counts precede restoration; `clean_steps.npz`, face maps, per-panel diagonal/validity arrays and explicit solver defaults are present and replayed. The private supplement supplies the historical roof aggregates. The blanket claim about every failure path is too broad; findings 1 and 5. |
+| Finding 9 — regressions | Partly resolved | Substantial targeted coverage was added, including the original attacks and real-driver field failure. Stand-in root/timeout/crash tests are honestly disclosed. The new false passes below require focused regressions. |
+| Finding 10 — Results | Numerical/reporting corrections resolved | Table values, first-versus-repaired disclosure, original K_T4 diagnosis and quad-subset qualification agree with evidence. The blanket repair-completion claims remain too strong, especially “no ... tolerance ... changed”; finding 6. |
+| Finding 11 — dependency inventory | Resolved within P5a's scope | `DEPENDENCIES.md`, Eigen notices, source/flag/compiler/program build record and the effective GMP conversion route are retained. This is not distribution approval. |
+| Exit 1 — five K pipelines | Met by the retained `..b` geometry, with frozen-rule qualification | All five integrate fold-free at round 0, mesh, clean up and pass setup. The first run's K_T4 failure is retained. This supports the literal Results statement about reaching solving; it does not settle finding 6 or grant the whole checkpoint. |
+| Exit 2 — solve results reported | Met numerically | Ten public solves: four `QUALIFYING_ONLY`, six `NOT_SOLVED`, zero `SOLVED`. Failed gates and rounded flatness agree with the re-judged geometry. |
+| Exit 3 — C / B / roof reported | Met within stated privacy limit | Historical roof scores and `FOLDS` statuses agree with allowed JSON; historical replay passes. Supplement supports the printed aggregate numbers and is explicitly post-run. Distances were not independently recomputed from private geometry. |
+| Exit 4 — licences / nothing GPL-only | Met for the declared route | Local inventory and retained notices support the declared MPL / GMP dual-licence route. No shipping or full linked-binary licence audit is implied. |
+| Exit 5 — verification / regressions / independent verdict | Not met | Required official verifier commands pass, but full refreshed-hash copies still produce false PASS. Canonical suite and earlier public P1c verification are recorded below. |
+| Frozen rules / Class B boundary | Not met | Export gates, case matrix, weights and numerical budgets were not loosened. The new geometric ear cutoff is not established as a rounding-only implementation detail. No advancement is approved. |
+
+The negative scientific outcome is acceptable in principle. The blockers are executable verification failures and the clean-up rule issue below, not the absence of a `SOLVED` case. Under the user's stated final-repair boundary, this failed checkpoint returns to the human. The fixes below define the remaining requirements; they do not authorize another automatic repair round.
+
+### Numbered findings
+
+1. **Clean-up status reconciliation has a dead branch, and stage checking permits skipped stages.**
+
+   **Location:** `Cobra/scripts/increment12_p5a.py:852–898`, `:1069–1081`, `:1181–1186`; Repair round 1 row 3.
+
+   **Problem:** `_STOP_STAGE[status]` is a tuple, so comparing it to the string `"cleanup"` at line 1080 is always false. A replayed successful clean-up can therefore coexist with a claimed `SPLIT_ERROR`. Stage checking sorts the names and limits repetitions, but never requires the full prefix implied by a completed solve, or binds integration stage count to round count. Saved final evidence can be bypassed by a false stopped status.
+
+   **Reproduction:** Full copies `false_cleanup` and `missing_mesher_stage` under `/private/tmp/cobra_p5a_attacks_review2/`. The former relabels K_T4 as `SPLIT_ERROR`, removes only its solve stage entries, reconciles charge/summary and leaves the actual successful `clean.json`, solver input and final evidence intact. The latter removes K_T1's mesher stage entries and reconciles charge/summary, retaining its successful extraction and solve. Both use the unmodified full verifier with both hash levels refreshed. Results are in the attack table below.
+
+   **Concrete fix:** Compare the stop-stage tuple's stage element, enforce the required stage prefix and round/stage relationship, validate paired starts/ends and return outcomes, and reconcile retained completed outputs with stopped labels. Require clean/setup success before a solve or solve timeout. Add these two full-copy regressions. Keep statuses and all geometric gates unchanged. Correct the text's claim that the reconciliation is complete.
+
+2. **Integer equality still depends on the saved file's type, and a loader silently truncates fractions.**
+
+   **Location:** harness `:186–188`, `:202–213`, `:825–835`, `:1159–1161`; Repair round 1 row 6.
+
+   **Problem:** `_same` is exact only when both operands already have integer types. `_same_tree` likewise applies floating tolerance when one JSON operand is a float. `_load_tri` converts `nu/nv` with `int()` before validation. The frozen rule explicitly requires identical IDs, indices and counts.
+
+   **Reproduction:** `fractional_summary_count` changes only K_T1's summary quad count from 85 to `85 + 1e-11`. `fractional_npz` stores `side` as floats, adds `1e-13` to its first tag and adds `0.25` to `nu`. Both full verifications return `ok=true`, `errors=[]`, `flags=[]`. In contrast, the separate fractional matching attack now fails as required.
+
+   **Concrete fix:** Validate integer fields according to their schema before casting; reject non-finite or fractional input and compare integer values exactly regardless of how they were serialized. Apply this to NPZ metadata/arrays and JSON counts as well as text matching/maps. Do not widen or tune any comparison tolerance. Add the two reproductions as regressions and narrow the text's current “whole numbers ... compared exactly” claim until it is true.
+
+3. **Required identity inventory and preparation measurements are still self-declared in part.**
+
+   **Location:** harness `:689–700`, `:1165–1168`, `:1208–1237`; Repair round 1 rows 4–5.
+
+   **Problem:** Program checking iterates whatever keys `programs.json` happens to contain. An empty inventory performs no program digest checks. `prepare.json` is checked only for `length_ratio` and edge count; its triangle/vertex counts, `nu/nv` and target edge are not reconciled with rebuilt inputs.
+
+   **Reproduction:** `missing_program_inventory` replaces `programs.json` with `{}`. `prepare_metadata` changes K_T1 preparation vertices to 999999, triangles to 123, both grid counts to 999 and target edge to 1000, preserving the checked ratio/edge fields. Each is a full refreshed-hash copy; see the attack results below. The current build record does not cure an unchecked missing inventory or contradictory saved measurements.
+
+   **Concrete fix:** Require the exact two driver keys and valid digests, and cross-check them against the retained/current build record and actual binaries. Rebuild the complete preparation record and compare all its fields using the frozen integer/float rules. Use the same checks before resume. Add both regressions; update the repair-completion wording.
+
+4. **Solver record comparison does not reconcile its internal history or its time with the charged solve stage.**
+
+   **Location:** harness `:672–686`, `:878–884`, `:1098–1130`; Repair round 1 rows 5 and 7.
+
+   **Problem:** Comparing three values between two editable JSON records is not enough. The history check only rejects too many saved steps, not an impossible iteration count, contradictory stop/termination labels or incompatible timings. Stage/log agreement does not bind either record to `solver.json` or its step timestamps. Overruns within 1.1 times a slot also receive no promised flag.
+
+   **Reproduction:** `zero_charge_consistent` sets stage durations, matching end-log durations, round times and charges to zero, leaving positive solver seconds and timestamps intact. K_T1 still records 62.35 solver seconds. `solver_pair` changes K_T1 solver seconds and iterations to 999999 and stop to `fabricated stop`, changes the duplicate case stop/iterations to match, and leaves `termination="converged"`, 120 saved steps and the 200-iteration configuration unchanged. See the full-verifier outcomes below.
+
+   **Concrete fix:** Reconcile solver seconds and monotone step timestamps with the measured parent solve interval, allowing only their recorded rounding; check the configured iteration bound, step numbering/count and stop/termination/deadline consistency according to the solver's actual termination paths. Reject negative/non-finite durations and impossible charges; emit the specified overrun flags. No new solve is needed to detect these contradictions. State explicitly that consistency checks do not independently reproduce a termination claim without rerunning the solve. Add both attacks as regressions.
+
+5. **Resume accepts a missing required file when its ledger key is removed; parent errors lose unfinished-stage charges.**
+
+   **Location:** harness `:689–709`, `:752–770`, `:773–780`, `_charged:672–686`; Repair round 1 row 7.
+
+   **Problem:** Resume checks only file keys still present in the ledger and does not validate the complete inventory or completed-case consistency. The new parent exception handler reconstructs only ended stages, then charges that incomplete list; it loses the stage that had started but not ended.
+
+   **Reproduction:** The original invalid-digest resume attack is rejected. The separate full copy `resume_missing_entry` deletes K_T1's `final.txt` and its ledger file key, removes the manifest and calls `create(..., resume=True)`. No new cases run; it accepts and reseals `complete=true`, `k_pipeline_passed=true`. The controlled synthetic parent-error probe writes a field start then raises an ordinary exception. `create()` records `ERROR` but charges 0 seconds; charging its retained start log correctly gives 120 seconds. The generated bundle's verifier fails with “no stage was recorded”.
+
+   **Concrete fix:** Compare the complete actual/required file inventory and validate every completed case before continuing or sealing a resumed folder. Reconstruct and account for a pending stage in parent-error handling, preserve already recorded round history, and retain enough stage information to verify the honest error record. Add omitted-key resume and error-after-start regressions. This needs no numerical retry or budget change.
+
+6. **The new `1e-12 × size²` ear cutoff changes which valid ear is first.**
+
+   **Location:** `Cobra/src/facade_copilot/field_mesh.py:31`, `:478–509`; spec step 4.4 and `:689–693`.
+
+   **Problem:** Blocking a point truly on an ear boundary and validating the terminal triangle are legitimate repairs. Calling every positive turn below a fixed size-based threshold “rounding” goes further. It skips well-resolved valid ears and changes connections under the frozen first-valid-ear rule. It is not an export-gate relaxation, but that alone does not make it a neutral implementation detail.
+
+   **Reproduction:** In metres, use vertex IDs 0–4 at `100 × [(1,0,0), (2,1e-13,0), (2,2,0), (0,2,0), (0,0,0)]`, face `[0,1,2,3,4]`. This is a simple convex planar polygon. The first ear is `[4,0,1]`, with no other vertex inside it, positive cross product `1e-9 m²` and area `5e-10 m²` (above the unchanged `1e-12 m²` triangle gate). Projection gives cross product about `1.000444e-9`, while the new cutoff is about `4e-8`. The implementation skips it and starts with `[0,1,2]`. The projection error here is about `4.4e-13`, far smaller than the positive turn being rejected. The probe saves this reproduction without changing repository code.
+
+   **Concrete fix:** Preserve the frozen first-valid-ear rule using robust predicates with a justified floating-error bound and an appropriate higher-precision/uncertain-case fallback, including projection error. Retain boundary vertices and the terminal-triangle check. Do not select another arbitrary cutoff from the observed cases. Add this well-resolved shallow-ear regression alongside the collinear one. If a deliberate near-collinear geometric policy is desired, it is a prospective amendment for the human, not certification of unchanged rules. Correct “no ... tolerance ... changed” and the assertion that this is only a code detail. Preserve both public folders. If corrected clean-up changes solver inputs, fresh disclosed downstream evidence is needed; verifier-only repairs do not require new solves.
+
+### Items for the human
+
+- This checkpoint fails the user's final repair boundary. Decide whether to stop or explicitly authorize further work against these bounded requirements. No later task is cleared.
+- Triangle preservation is a separate method decision. Step 5 intentionally solves quads with `accept=None`; triangles sharing moving vertices can flip despite triangle-only locks. A future whole-mesh retention strategy, different constraints or representation needs a new prospective specification. Keep the facing gate and these negative results.
+- The roof is an honest negative result for this fixed route. A different field/integration method would be a new experiment. Do not extend rounds, raise the cap, mesh a selected lower-score round or retry the same roof to seek success.
+- A deliberate minimum-turn/near-collinear policy would change the clean-up design. It must not be approved retrospectively merely because `..b` gets K_T4 through. The implementation option is to retain the frozen rule with numerical predicates justified independently of these results.
+
+### Non-blocking points and scientific scope
+
+- The Results table is faithful to the retained records. Exact charges are 284.35 s for `..b`, 253.55 s for the first public run and 491.59 s for the roof. The first K_T4 still records `TOPOLOGY_ERROR` for `[143,128,127]`; `..b` records `QUALIFYING_ONLY`. The text correctly discloses the repeat as repaired evidence, not an independent sample.
+- “Criterion 1 is met in `..b`” accurately describes all five retained K cases passing the pipeline and setup. It must not be read as resolving the predicate/frozen-rule issue or the independent checkpoint. No whole surface is solved.
+- I independently count 2 / 22 / 5 / 4 final reversed retained triangles for K_T1 / K_T2 / K_T4 / C_T4. All four fail only triangle facing. Their maximum vertex displacements are approximately 1.958 / 0.944 / 0.404 / 0.404 m; K_T1 and K_T2 have no sliding vertices. The statement that flatness concerns the quad subset is necessary and correct. The P1c comparison remains descriptive, with different connections and locks.
+- The six other public cases record “no acceptable step” at 8–28 iterations and remain near their starting flatness. Feasibility is unknown; these data do not establish a solver regression or a mathematical impossibility.
+- Reusing the historical roof fold result is justified for the numerical path reached. Comparing current code with the first public run's archived common source shows unchanged triangulation, constraints, fold/seam rules, weight update, roof adapter, field driver and weighted integration header. The integration driver changed match-only error reporting and marker-file writing, plus a later mesher description; its numerical integration/fold computation is unchanged. “Numerical rules unchanged” is more exact than saying all stage code bytes are unchanged. No roof rerun is required for the downstream repairs reviewed here.
+- `--historical` clearly says it checks integrity, saved sources and field/integration replay with current programs, while not re-judging clean-up or solves. It flags earlier code and programs. Its PASS is not current-implementation certification; it also skips current plan/stage/accounting and rebuilt-summary checks. That limitation should remain explicit wherever historical PASS is cited.
+- The permitted roof JSON and supplement agree with the two eleven-round score sequences, 13,158 triangles, cap of 1e6, 32 / 27 interior singular points and all printed rounded within-2-m percentages. Inspection of `fold_diagnostics.py` confirms Euclidean 3D distance from each folded-or-zero triangle centroid to the nearest interior singular vertex, with the union of those triangle categories as denominator, for every round. I did not run that script on private data or recompute distances from private geometry. The supplement supplies reported aggregate evidence, not an independent distance reproduction or a causal test.
+- The earlier non-blocking seam-order caveat remains: extraction can precede the parent's seam check and affect a failure label. B's nearest-polyline-segment tangent is now explicit and matches unchanged code. Face checking now precedes `NO_QUADS`, final corner usage is checked, and approximate interior UV reporting is labelled.
+
+### Commands run and results
+
+All commands ran from `/Users/apple/Desktop/DEV/maxwell` unless they explicitly change directory. Every authored file and every attack copy is under `/private/tmp`. No repository edit, commit, build, install, network operation or new planned-case attempt was performed. Test runners made their ordinary temporary files. The repository status comparison showed no change.
+
+For the private roof I ran only the requested historical verifier and manually read only its `results.json`, `attempts.json`, two `case.json` files and the supplement's `fold_diagnostics.json`. I did not open `tests/rhino/`, inspect private array/function files, copy private geometry or run the diagnostic script on the roof.
+
+Canonical command, exactly as `.review-test-command` declares:
+
+```sh
+cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q
+```
+
+Exit 0: **569 passed, 1 warning in 786.00 s (13:05)**. The warning concerns the sandbox preventing writes to `/Users/apple/.pytest_cache/v/cache/nodeids`; it is not a test failure. Initial `sysctl` permission notices were also environmental. No test was skipped or failed. Final returned test output is saved in `/private/tmp/cobra_p5a_review2_canonical.log`.
+
+Required evidence commands (absolute interpreter, fresh processes):
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_20261030b
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_20261030 --historical
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_roof_20261030 --historical
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B Cobra/scripts/increment10c_p1c.py --verify Cobra/runs/increment10c_p1c_20261028b
+```
+
+All exit 0. `..b`: `VERIFY PASS`, no flags. Each historical folder: `VERIFY PASS`, with three flags: restricted historical scope, six source-inventory differences, and the earlier `field_to_mesh` program (current program used for replay). Earlier public P1c: `VERIFY PASS`. Logs are `/private/tmp/cobra_p5a_review2_verify_b.log`, `cobra_p5a_review2_verify_first.log`, `cobra_p5a_review2_verify_roof.log` and `cobra_p5a_review2_verify_p1c.log`. Earlier private P0/P1/P1b folders were not replayed under this privacy boundary; the broad earlier-evidence criterion is qualified accordingly.
+
+Independent probes and full-copy attacks:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_review2_probe.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_review2_attacks.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_review2_extra_attacks.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_review2_resume_probe.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -B /private/tmp/cobra_p5a_review2_lifecycle_probe.py
+```
+
+All exit 0; an attack script's successful exit means it completed the experiment, not that the verifier behaved correctly. Each verification attack starts from a full copy of `..b`, retains all ten public cases, refreshes the per-case file hashes and complete manifest, and calls the unmodified full `verify()` function. No acceptance code, plan or case matrix is patched. Copies and per-attack JSON results remain in `/private/tmp/cobra_p5a_attacks_review2/`; corresponding scripts/logs retain the exact edits. Runs were grouped concurrently, so elapsed times are under shared load and are not performance claims.
+
+| Full-copy attack | Full verifier result | Seconds |
+|---|---|---:|
+| `false_stop` | Rejected as required | 192.09 |
+| `missing_inputs` | Rejected as required | 185.47 |
+| `required_evidence` | Rejected as required | 192.10 |
+| `missing_source` | Rejected as required | 197.90 |
+| `summary` | Rejected as required | 178.96 |
+| `diagnostics` | Rejected as required | 181.75 |
+| `fractional_matching` | Rejected as required | 160.05 |
+| `zero_charge` | Rejected as required | 177.12 |
+| `zero_charge_consistent` | **FALSE PASS — no errors or flags** | 169.59 |
+| `missing_program_inventory` | **FALSE PASS — no errors or flags** | 168.11 |
+| `prepare_metadata` | **FALSE PASS — no errors or flags** | 169.98 |
+| `false_cleanup` | **FALSE PASS — no errors or flags** | 161.45 |
+| `missing_mesher_stage` | **FALSE PASS — no errors or flags** | 129.43 |
+| `solver_pair` | **FALSE PASS — no errors or flags** | 125.03 |
+| `fractional_npz` | **FALSE PASS — no errors or flags** | 144.69 |
+| `fractional_summary_count` | **FALSE PASS — no errors or flags** | 144.68 |
+
+**8 false passes out of 16 full-verifier attacks.** The original damaged-digest resume attack was also repeated on a complete copy and rejected before any launch. The omitted-file-and-key resume variant was accepted/resealed; the controlled parent-error probe recorded zero instead of the 120-second pending slot. These two lifecycle results are separate from the full-verifier attack count.
+
+The public geometry probe exited 0 and produced the numerical checks quoted above. Its roof inspection reads only the permitted JSON. Additional standard-input Python commands checked historical/public charges, K_T4 status, raw degree counts, solver-history/timestamp consistency, and equality of archived common upstream definitions; all exited 0. They performed no solve. Probe logs are `/private/tmp/cobra_p5a_review2_probe.log`, `cobra_p5a_review2_resume_probe.log` and `cobra_p5a_review2_lifecycle_probe.log`.
+
+Read-only inspection used `pwd`, `git status --short`, `git diff --numstat`, focused `git diff`, `rg`, `rg --files`, `cat`, `head`, `tail`, `sed -n`, `nl -ba`, `ls`, `diff -u` and `shasum -a 256`. It covered the named policy/spec/review files, complete P5a modules/drivers, both test files, build/inventory/diagnostic files, public saved source/build/notice/case/solver records, and supporting solver/source-inventory functions. Some large combined outputs were truncated; decisive ranges were reread in focused calls. `sh -n Cobra/scripts/exploratory/p5a/build.sh` exited 0 (syntax only; no build). The pinned Directional clone is clean at `25738730958f0bfa68289ae628a5cd3c4b719d61`. `diff -u /private/tmp/cobra_p5a_review2_status.txt <(git status --short)` exited 0.
+
+Reviewed SHA-256 values:
+
+```text
+81b03c59e7ed31d67397cb1f3624eefc5962d95352618b28810a56400927133a  Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+49fcc89d7bfb29dcfc97d84c686b82149aeb689e5e6cfd9271e09d97d58b51e9  Cobra/src/facade_copilot/field_mesh.py
+c0c8a27a1e3b544dabb89ea307698850b65e1d2e40a6657be05f3946bdeadc5e  Cobra/scripts/increment12_p5a.py
+9026b6cb005d979a544996d64e571ff47ca91be12bd897e0365ee6726320b2be  Cobra/scripts/exploratory/p5a/design_field.cpp
+da69008f6bc25e6a35797f7f8d4088236894fec5cf53024a1297c33efa6948d7  Cobra/scripts/exploratory/p5a/field_to_mesh.cpp
+7d2ed18c28c5d73dcc125dacf9a17403370cf6b1e5ed45a593a98aa68d736711  Cobra/scripts/exploratory/p5a/integrate_weighted.h
+```
+
+## 2026-10-31 — Increment 12 / P5a implementation and results review 3
+
+**REPAIR REQUIRED**
+
+| Review-2 finding / frozen exit criterion | Verdict | Evidence |
+|---|---|---|
+| 1. Statuses, stage sequence and clean-up reconciliation | Partly resolved | The dead clean-up comparison is fixed and the original missing-stage attacks fail. Return outcomes and completed final evidence behind an `ERROR` still need enforcement; findings 2–3 below. |
+| 2. Whole numbers before casts and in summaries | Resolved for the bounded findings | Both original fractional attacks are rejected. `_same` and `_same_tree` now require integer kinds when either expected operand is an integer; triangulation fields are compared before `_load_tri` casts metadata. |
+| 3. Program inventory and preparation metadata | Resolved | The exact two program keys, actual binary digests and build-record entries are required. The whole preparation record is rebuilt. Both original attacks are rejected. |
+| 4. Solver history, stop and time consistency | Partly resolved | The original impossible paired record and zero-charge attacks fail. A different impossible stop and non-finite step times still pass; finding 1. The new limitation about not reproducing termination without a solve is appropriate, but does not excuse contradictions that can be checked without one. |
+| 5. Resume and parent faults | Partly resolved | Both damaged completed-case resume probes are refused before any case launch. Field-start parent faults are now charged their full slot and verify. An integration-start parent fault is charged correctly but cannot verify; finding 4. |
+| 6. Frozen first-valid-ear rule | Resolved | The arbitrary ear cutoff is removed. Exact rational predicates on stored coordinates and the computed best-fit normal agree with an independent exact projection implementation on the shallow-ear polygon, K_T4, 44 synthetic variants and all 53 public polygons sent to clipping. Boundary vertices and the terminal triangle are preserved. |
+| Exit 1. Five K controls reach fold-free integration, mesh, clean-up and setup | Met by the retained `..c` computation | All five reach solving from round 0. K_T4 has 88 quads and 62 triangles. The first folder's failed K_T4 remains historical. |
+| Exit 2. Solve statuses and gates honestly reported | Met for the actual retained numerical results | Four `QUALIFYING_ONLY`, six `NOT_SOLVED`, no `SOLVED`. Re-judged values agree with the Results table. The verifier gaps do not themselves establish that these actual results are false. |
+| Exit 3. C/B/roof outcomes reported | Met within the privacy boundary | All cases are reported. Both roof cases stay `FOLDS` through round 10. Permitted JSON supports the score sequences and post-run aggregates; private distances were not independently recomputed. |
+| Exit 4. Licence inventory / no GPL-only part in the declared route | Met within P5a's scope | Retained dependency table, notices and source/compiler/program build record support the stated MPL and GMP dual-licence route. This does not approve distribution. |
+| Exit 5. Canonical suite, evidence verification, independent checkpoint | Not met | Required official verifications pass, but the refreshed-hash attacks below return real false PASS within the verifier's stated scope. Canonical result is recorded below. |
+| Frozen settings and Class B boundary | Numerical settings preserved; checkpoint fails | No gate, case, weight, round limit or budget has been loosened. All 10 `solver_input.npz` and all 10 `final.txt` files in `..c` are byte-identical to `..b`. No further P5a repair or later task is authorized by this review. |
+
+The negative scientific result is acceptable. The remaining blockers concern contradictory evidence and failure handling. Under the user's final-round instruction, this verdict **stops P5a for good**. The concrete corrections below explain the defects; they are not authority for another repair round.
+
+### Numbered findings
+
+1. **The solver consistency check still accepts impossible termination evidence.**
+
+   **Location:** `Cobra/scripts/increment12_p5a.py:1138–1160`; `Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md:730`. The solver's actual loop/termination paths are in `src/facade_copilot/planarize/constrained.py:600–662`.
+
+   **Problem:** Membership in a list of stop names and an upper bound on iterations do not enforce the meaning of the chosen stop. `max_iters` can only follow exhaustion of the configured 60 + 140 iterations, yet the check accepts it at 120. The time comparisons also never require each step timestamp to be finite; NaN makes every relevant ordering/range comparison false.
+
+   **Reproduction:** In the full `solver_max_iters` copy, change only K_T1's `solver.json` `stop` and `termination` from `converged` to `max_iters`, and its duplicate case stop to match. Leave its 120 iterations, 120 saved steps, times, settings and geometry unchanged. Rebuild the summary and both hash levels. Unmodified full verification returns `ok=true, errors=[], flags=[]`. The `nan_step_times` variant replaces the saved timestamps with NaNs without changing their count. Detailed results are in the attack table below.
+
+   **Concrete fix:** Enforce the necessary conditions of each actual termination path, including equality to the configured iteration budget for `max_iters`, and require finite, nonnegative solver duration and every timestamp before ordering/range checks. Keep the explicit distinction between internal consistency and independently rerunning termination. Add these focused regressions and correct the text's blanket “impossible times are refused” claim. No numerical retry or tolerance change is needed to detect these contradictions.
+
+2. **A generic `ERROR` still bypasses completed final-mesh validation.**
+
+   **Location:** harness `:901–903`, `:1242–1247`, `:1276–1281`; spec saved-evidence checks 5–6 and Repair round 1 rows 3–5.
+
+   **Problem:** For `ERROR`, stage checking requires only that the message start with the last stage's name. A retained successful solve, successful solver record and complete saved gate/measure claims can coexist with that label. `_verify_final` then runs only for `GEOMETRIC` statuses. This is the same kind of status-based evidence bypass raised in review 1, through the generic error path.
+
+   **Reproduction:** `error_invalid_final` changes K_T1's case and ledger to `ERROR`, with `why="solve: controlled fault"`, and replaces `final.txt` with one row `0 0 0`. Its completed solve stage, successful solver record and original gates/measures remain. Rebuild the summary and hashes; the complete verifier accepts the contradictory evidence. This changes neither code nor the field, integration, extracted mesh or solver input. The result is not a wholesale rewrite.
+
+   **Concrete fix:** Reconcile an error with the stage and the completed records that exist. An error during parent-side postprocessing can be honest, so do not prohibit that path. Validate any retained completed final output against its input and retained numerical claims, or explicitly represent it as incomplete/unjudged without retaining certified geometry claims. A changed status must not suppress schema, shape and measurement checks on a claimed completed result. Add a full-copy regression and narrow the repair-completion wording.
+
+3. **Saved driver outcomes can contradict successful stages without detection.**
+
+   **Location:** harness `:881–948`, `:1018–1075`; driver `scripts/exploratory/p5a/field_to_mesh.cpp` exit/marker handling; spec saved-evidence check 6 and repair row `:727`.
+
+   **Problem:** Stage/log equality checks only duplicate records; it does not bind a driver's exit code to the reported success. The round marker is mandatory but its contents are not reconciled during verification. These are recorded outcomes the harness itself uses to decide whether to continue.
+
+   **Reproduction:** In `return_codes`, set the successful K_T1 field stage's `rc` to 10 (`FIELD_ERROR`) and its successful mesher stage's `rc` to 13 (`MESHER_FAILED`), in both `case.json` and the paired end-log events. Leave statuses `ok`, the successful pipeline and every numerical artifact unchanged. Refresh hashes. Full verification returns `ok=true, errors=[], flags=[]`. In `marker_counts`, replace the zero-fold round marker with `folded 500 zero_area 600` while its functions, round record and mesher stage still show fold-free extraction. See the attack results below.
+
+   **Concrete fix:** Validate driver return codes against stage outcomes and case transitions, respecting that the integration marker is written before the driver's final exit and therefore its recorded integration `rc=None` is legitimate. Parse and compare the marker's fold/zero counts to the recomputed counts and the decision to enter meshing. Add local contradiction regressions. No driver rerun, new gate or adversarial code replacement is required.
+
+4. **A real parent fault after integration starts still fails verification as an honest stop.**
+
+   **Location:** harness `_round:481–495`, `_fault:528–542`, `_check_stages:908–915`, `_check_rounds:1018–1027`, `_replay_match:994–1012`, `_verify_case:1264–1275`; spec repair row `:731`.
+
+   **Problem:** The exception handler now preserves the field record, closes the pending integration stage and charges its full 300 s. However, the verifier requires every existing `rNN` directory to be a completed round and tries to replay matching/integration from its missing files. `_round` creates that directory before starting the stage, so an ordinary fault in this interval produces evidence the same implementation cannot verify.
+
+   **Reproduction:** On the unplanned synthetic D0 surface, let the real preparation and real field driver finish. Wrap `Stages.begin` in the temporary probe process so it first writes the real start event, then raises `RuntimeError` only when integration starts. The actual `_round` has already created `rounds/r00` and `weights.txt`; its numerical body has not started. `run_case` catches it through the real `_fault`; it preserves the field diagnostics, records `ERROR` at integration and charges field time plus 300 s. Full `verify()` fails with `the record has 0 rounds, the folder 1` and missing `rounds/r00/matching.txt`. The original field-start parent probe now passes. This later probe exposes the still-incomplete lifecycle handling, not a numerical integration failure.
+
+   **Concrete fix:** Distinguish completed rounds from one legally begun, failed final round. Verify all completed stages/rounds, the pending round's stage/error/accounting and any partial files that actually exist; do not require completed integration output for a stage that failed before writing it. Retain failure visibility and prohibit continuation/retry. Add an end-to-end fault-after-integration-start regression. Correct “verifies as an honest stop” until the full path does so.
+
+### Items for the human
+
+- Apply the agreed stop: close P5a with this failed implementation checkpoint and preserve all three public folders and the private historical evidence. This review does not invite a third repair round.
+- The next reviewed plan should address keeping triangles valid while quads move. The retained result is four flat quad subsets with flipped triangles, not a solved whole surface. Any changed representation, constraints or retention method is a prospective method choice; keep the facing gate.
+- A different fold-free field/integration route on the roof is a new experiment. These data justify neither extending the existing stiffening budget nor choosing a favourable seen round or tuning the existing cases.
+- Carry the general harness failure-handling and consistency defects into the next plan explicitly if that infrastructure is reused. Preserve the exact frozen criteria and this negative result; changing method does not retroactively pass this checkpoint.
+
+### Non-blocking points
+
+- The Results table and the numerical discussion are faithful to the actual retained evidence. K_T1/K_T2/K_T4/C_T4 have respectively 2/22/5/4 reversed retained triangles and fail only triangle facing. Their maximum movements are about 1.958/0.944/0.404/0.404 m. K_T1 and K_T2 have no sliding vertices. The other six stop with “no acceptable step” after 8–28 iterations. These observations establish neither infeasibility nor a solver regression.
+- The exact-ear repair meets the bounded numerical request. The independent reference projects the original stored coordinates onto the computed least-squares plane using rational arithmetic, then uses 2D determinants. It agrees with the new 3D scalar-triple-product predicates. Review 2's shallow polygon starts `[4,0,1]`. K_T4 polygon `[126,141,142,143,128,127]` yields `[127,126,141]`, `[127,141,142]`, `[142,143,128]`, `[142,128,127]`, avoiding the old collinear remainder. No clean-up regression was found in the exercised geometry. The SVD normal itself remains a floating computation, as disclosed by “exact on the stored coordinates”.
+- All 20 claimed byte identities hold. The `..c` public charge is exactly 286.30 s; the historical roof charge is 491.59 s. Repetitions are correctly disclosed as the same computation, not independent samples.
+- Roof JSON supports scores C `[71,120,103,91,76,111,54,60,59,53,55]` and B `[57,94,56,45,99,52,30,33,54,44,25]`, 13,158 triangles, the 1e6 cap, 32/27 interior singular points and the printed rounded within-2-m shares. The diagnostic source uses straight-line distance from each folded-or-zero triangle centroid to the nearest interior singular vertex. I read only the permitted private JSON, did not run the diagnostic on roof arrays, and did not independently reproduce those distances. The causal caution is appropriate.
+- Reusing the historical roof outcome is supported for the numerical stages reached. Comparison against the first **public** folder's archived common code confirms unchanged triangulation, constraint, fold/seam and weight-update functions, roof adapter, field driver and weighted integration header. Later marker/error-reporting edits do not establish a changed numerical route. No roof rerun is needed for the downstream repairs examined here.
+- Historical PASS remains a limited result: integrity, saved sources and field/integration replay with current programs. It skips current clean-up/solve certification, stage accounting, current settings and summary reconciliation. The Results text now states those limits. The ordinary commands' PASS does not cure the demonstrated false passes.
+- The real root-conversion failure is still tested with a stand-in; the real field-solve failure is exercised through the real driver. The parent's seam check still follows the driver's extraction and can affect a failure label; no seam fault is present in this evidence. These disclosed limits are not new blockers.
+
+### Commands run and results
+
+All commands ran from `/Users/apple/Desktop/DEV/maxwell` unless they specify `Cobra/`. Authored scripts, reports and attack copies are under `/private/tmp`. No repository source or evidence was edited; no commit, build, installation, network access or new planned-case solve was performed. The fault probes use the unplanned D0 test surface. Repository status before and after is identical. `.agents/review-log.md` was not edited, as requested.
+
+The canonical command was read from `.review-test-command` and executed unchanged:
+
+```sh
+cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q
+```
+
+Exit 0: **583 passed, 1 warning in 969.71s (0:16:09)**. Full log: `/private/tmp/cobra_p5a_review3_canonical.log`. Initial `sysctl` sandbox notices did not prevent execution; any pytest warning is retained in that log.
+
+Required verifier commands (each used `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`):
+
+```sh
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_20261030c
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_20261030b --historical
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_20261030 --historical
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment12_p5a.py --verify Cobra/runs/increment12_p5a_roof_20261030 --historical
+```
+
+All exited 0. Current `..c`: `VERIFY PASS`, no flags. Historical `..b`: PASS with the explicit historical-mode warning and two changed source files. First public and roof: PASS with historical-mode warnings, six changed source files and earlier-program/build-record flags. Logs are `cobra_p5a_review3_verify_{c,b,first,roof}.log` under `/private/tmp`.
+
+Reproducible review scripts (same absolute interpreter):
+
+```sh
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5a_review3_attacks.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5a_review3_combined.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5a_review3_extra.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5a_review3_lifecycle.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5a_review3_direct.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5a_review3_parent_real_round.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5a_review3_evidence.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5a_review3_ears.py
+```
+
+All scripts exited 0; their findings, rather than the script exit status, are the verification results. Logs have the matching `cobra_p5a_review3_*.log` names. Scripts refuse/assume new output directories, so use fresh paths before reproducing them. No probe patches the full verifier. Every attack below starts with a complete public `..c` copy, refreshes every per-case digest in `attempts.json` and the full manifest, and calls unmodified `verify()` across all ten cases. Archive source, programs and numerical settings stay unchanged except in the deliberately removed-source/inventory attacks.
+
+The eight requested review-2 attacks:
+
+| Full-copy attack | Full verifier result | Seconds |
+|---|---|---:|
+| `false_cleanup` | Rejected as required | 166.18 |
+| `missing_mesher_stage` | Rejected as required | 167.23 |
+| `fractional_summary_count` | Rejected as required | 118.39 |
+| `fractional_npz` | Rejected as required | 155.52 |
+| `missing_program_inventory` | Rejected as required | 167.48 |
+| `prepare_metadata` | Rejected as required | 176.52 |
+| `zero_charge_consistent` | Rejected as required | 172.37 |
+| `solver_pair` | Rejected as required | 158.62 |
+
+All eight original attacks are now rejected. Repeated review-1 attacks and the separate matching check:
+
+| Full-copy attack | Full verifier result | Seconds |
+|---|---|---:|
+| `false_stop` | Rejected as required | 158.34 |
+| `missing_inputs` | Rejected as required | 151.69 |
+| `required_evidence` | Rejected as required | 158.34 |
+| `missing_source` | Rejected as required | 163.36 |
+| `summary` | Rejected as required | 172.30 |
+| `diagnostics` | Rejected as required | 172.28 |
+| `zero_charge` | Rejected as required | 172.40 |
+| `fractional_matching` | Rejected as required | 140.49 |
+| `combined_required_evidence_fractional_matching` | Rejected as required | 100.98 |
+
+New attacks of the same kind:
+
+| Full-copy attack | Full verifier result | Seconds |
+|---|---|---:|
+| `solver_max_iters` | **FALSE PASS — no errors or flags** | 151.27 |
+| `nan_step_times` | **FALSE PASS — no errors or flags** | 148.28 |
+| `return_codes` | **FALSE PASS — no errors or flags** | 151.26 |
+| `marker_counts` | **FALSE PASS — no errors or flags** | 148.29 |
+| `error_invalid_final` | **FALSE PASS — no errors or flags** | 130.78 |
+| `missing_cleanup_stage` | Rejected as required | 144.97 |
+| `fractional_round` | Rejected as required | 130.23 |
+
+**Five false passes in 24 full-copy verifier attacks.** Each false pass returned exactly `ok=true, errors=[], flags=[]`. Original copies/JSON outcomes are in `/private/tmp/cobra_p5a_attacks_review3/`; the exact combined review-1 probe is in `/private/tmp/cobra_p5a_combined_attack_review3/`; new copies/outcomes are in `/private/tmp/cobra_p5a_extra_attacks_review3/`.
+
+The lifecycle script uses full public copies for both resume probes, with a launch sentinel: damaged digest rejected; deleted `final.txt` plus deleted ledger key rejected. No case was launched or folder resealed. The original field-start fault records `ERROR`, charges 120.00 s and verifies PASS. The later integration-start fault records the real field's 1.252 s plus its full 300 s pending slot (301.25 s after rounding), preserves the field diagnostics and fails verification for the incomplete round as described in finding 4. A separate direct probe reproduces that failure with a 301.10 s total. A third probe raises from the real `Stages.begin` hook, leaving the real `_round` and its already-written weights intact; it also fails on the incomplete round and missing matching output, with 300.95 s correctly charged. Synthetic outputs are in `/private/tmp/cobra_p5a_review3_lifecycle/`, `/private/tmp/cobra_p5a_review3_parent_integration_direct/` and `/private/tmp/cobra_p5a_review3_parent_real_round/`.
+
+The evidence script checks public byte identities, counts, gate lists, flatness, triangle facing, displacements and solver stops, and reads only allowed roof JSON. The ear script performs the independent exact-plane projection/determinant comparisons described above. Standard-input Python helpers additionally confirmed identical K_T3/C_T3 solver input and final bytes, the printed roof aggregate percentages, and unchanged upstream common definitions against the first public source archive.
+
+Additional checks:
+
+```sh
+# Collection only, executed from Cobra/ (other commands from repository root):
+(cd Cobra && /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python -m pytest tests/test_field_mesh.py tests/test_increment12_p5a.py --collect-only -q -p no:cacheprovider)
+sh -n Cobra/scripts/exploratory/p5a/build.sh
+git -C Cobra/runs/_tools/Directional rev-parse HEAD
+git -C Cobra/runs/_tools/Directional status --short
+git status --porcelain=v1
+```
+
+Collection: 135 tests, exit 0, confirming the count in the repair text. Build-script syntax: exit 0, no build run. Directional: clean at the frozen full pin `25738730958f0bfa68289ae628a5cd3c4b719d61`. Repeated `git status` output matches the saved initial listing.
+
+Read-only inspection used `cat`, `rg`, `rg --files`, `sed`, `nl`, `head`, `tail`, `ls`, `wc`, `git diff --stat`, focused `diff -u` and `shasum -a 256` on the named policy/spec/review files, P5a modules/drivers/tests, local inventory/build records, public archived common sources and supporting solver functions. Source diffs exit 1 because they show the intended repairs. Large truncated reads were followed by focused decisive ranges. One optional `ps` inventory was denied by the sandbox and was not used as evidence.
+
+For the private roof I ran only the requested historical verifier and manually read `results.json`, `attempts.json`, each `case.json` and the supplement's `fold_diagnostics.json`. I did not open `tests/rhino/`, any private triangulation/mesh/field/function files, or copy roof geometry into review outputs. I inspected the public diagnostic script but did not run it on the roof.
+
+Reviewed SHA-256 values:
+
+```text
+e100b60c62f8d8df254087fbe15097058f5fb7039e7903f63f51d1e74dbe6d79  Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+eefaf8ca7eaee09e70c30bd39d47fed2421b1df8da16215782d7fa1c8a2b5149  Cobra/src/facade_copilot/field_mesh.py
+fefa2c605e9de0363fcc09b58d4ea7141585494ea83957b1df3be5ef7e7d4e72  Cobra/scripts/increment12_p5a.py
+9026b6cb005d979a544996d64e571ff47ca91be12bd897e0365ee6726320b2be  Cobra/scripts/exploratory/p5a/design_field.cpp
+da69008f6bc25e6a35797f7f8d4088236894fec5cf53024a1297c33efa6948d7  Cobra/scripts/exploratory/p5a/field_to_mesh.cpp
+7d2ed18c28c5d73dcc125dacf9a17403370cf6b1e5ed45a593a98aa68d736711  Cobra/scripts/exploratory/p5a/integrate_weighted.h
+```
+
+
+## 2026-10-31 — Increment 13 / P5b readiness review 1
+
+**NOT READY**
+
+1. **Define the off-mode replay and the complete common starting mesh.**
+
+   **Location:** Part A, “Off”, “Cases”; Saved evidence; exit criteria 2–3 (lines 46–47, 71–74, 119–121, 130–133).
+
+   **Problem:** The draft names only mode W, changes its locks, then refers to “two modes” and requires off-mode reproduction of `..c`. Removing the triangle rows from W does not restore P5a: the fixed/sliding assignment is also different. In `constrained.py:434–446`, fixed vertices determine which coordinate columns enter the step; new sliding vertices add outline equalities. Those changes alter the linear systems even with `triangle_faces=None`. Also, comparing only quad/triangle connections is insufficient to establish an unchanged starting problem. Starting coordinates, numbering, tags and chains matter.
+
+   There is **no inherent obstruction to the byte gate** if it means the original `..c` problems with their original assignments. A genuine `None` branch can preserve the old row arrays, sparse matrices and arithmetic. The current solver and harness source bytes match their public `..c` archives. However, after Part 0 and the solver extension, the ordinary P5a verifier will reject those archives at its source check (`increment12_p5a.py:1312–1325`); historical mode deliberately skips solve certification. Neither is the requested numerical replay.
+
+   **Concrete fix:** Name a baseline replay B, separate from W. B loads the immutable public `..c` solver inputs and chains, uses the original fixed/sliding/side assignments, projector, configuration and `accept=None`, calls the new solver with `triangle_faces=None`, and writes `%.17g` for byte comparison with the archived `final.txt`. Keep the original budgets and report a failed replay rather than substituting W's locks or widening the comparison. Record the reference artifact hashes and current replay code independently; do not rewrite old source inventories or claim that this passes P5a. W runs once per case with the declared new assignments and triangle rows. Require equality of ordered starting V, Q, T, numbering, tags/UV, chains and side curves against the reference, allowing only the named assignment changes and new triangle metadata. State that field/integration/mesher replay keeps P5a's existing comparison rules, while this solver-output gate is byte exact.
+
+2. **Remove the false impossibility test for a small positive starting triangle.**
+
+   **Location:** Part A, “Set-up checks”, lines 78–79.
+
+   **Problem:** `A0 <= 1e-12 m²` does not imply that the final area gate is impossible. The proposed row imposes a relative lower bound, with no upper bound. A triangle starting at `5e-13 m²` can grow to `2e-12 m²` while keeping its normal and satisfying the area row. Calling that setup impossible would exclude a potentially feasible problem for a false mathematical reason. Conversely, merely starting above `1e-12` does not guarantee that the final absolute-area gate will pass after shrinkage.
+
+   **Concrete fix:** Reject non-finite or zero starting areas because n0 and the normalization cannot be formed. Do not classify positive areas below the final threshold as impossible solely on that basis. Keep the final absolute-area gate unchanged and add the small-positive-triangle growth regression. If a numerical minimum starting area is intended instead, it must be explicitly defined as a restriction of this experiment, with an appropriate reason/status, before freezing; it is not a proof of infeasibility.
+
+3. **Freeze a complete MIQ adapter, rather than a list of related helper names.**
+
+   **Location:** Part B, “Conversion”, “Settings”, “Measure”; Saved evidence, lines 100–109, 122–124.
+
+   **Problem:** The draft does not choose the MIQ overload or fully define its arguments. The known v2.4-era interface distinguishes a convenience path from a path supplied with combed directions, mismatch, vertex singularity information and seams. Naming combing, mismatch and cutting does not define the missing singularity construction or whether MIQ will recompute those data. Cutting/seam construction is also not itself an output corner-function array. The stated tutorial values omit rounding enablement and any additional rounding vertices or hard-feature constraints. Different legitimate choices can change the answer.
+
+   MIQ returns UV coordinates and a separate triangle-to-UV index array, commonly named `UV` and `FUV`. Applying the fold formula to consecutive UV rows, or to UV indexed by the original F, would generally be wrong across cuts.
+
+   **Concrete fix:** Specify one complete path and its exact calls: the ordered, oriented input V/F; X1 from the saved first gradient and X2 = n × X1 using that triangle's oriented unit normal; combing; the mismatch call's combed/uncombed flag; singularity flags/indices; seams; and one MIQ overload consuming those exact arrays. Declare every numerical/rounding argument, including whether integer rounding is enabled, any extra rounded vertices, and hard features (explicit empty lists if none). Define the corner array as `UV[FUV[f,k], :2]` in the original triangle/corner order, including any fixed convention conversion from finding 4. Require integer, in-range FUV with the expected shape, finite UV, saved input/output maps, and fresh fold/seam recomputation from those maps. Rebuild the conversion/mismatch/singularity/seam inputs in verification, rather than trusting saved derived arrays after their hashes are refreshed.
+
+   **API limit of this review:** No libigl v2.4.0 headers/tutorial or CoMISo source are present in the inspected local tool tree. I did not download them. I cannot certify exact overload signatures, defaults, internal normalization, axis/sign convention, return/failure behavior or dependency pins from the tag name or earlier session notes. Resolve these by an authorized source-only preflight and update the draft before planned runs; stop if the actual interface differs structurally. The helper sequence and output form above are interface knowledge, not a new inspection of that tag.
+
+4. **Establish MIQ's physical scale and orientation before using P5a's measure.**
+
+   **Location:** Part B, lines 104–109.
+
+   **Problem:** `gradient size = bounding-box diagonal / target edge` assumes a particular normalization inside MIQ. It is dimensionless, whereas the gradient of a dimensionless panel coordinate on a mesh in metres has units of inverse metres. For an objective directly fitting unit tangent vectors on the unscaled mesh, the target magnitude would be `1 / target edge`. The proposed ratio is justified only with the corresponding normalization of mesh coordinates. The tutorial's example value 30 does not establish that normalization.
+
+   Likewise, anticlockwise input directions alone do not establish the order/sign of MIQ's returned coordinate functions. A fixed positive-area test is valid after a fixed, correct output convention is established. If the API systematically returns the opposite handedness, the current rule could classify an otherwise regular map as all folded. Reporting its reversed count would expose the issue but would not make the primary zero-fold comparison valid.
+
+   **Concrete fix:** From the pinned source, write down the effective coordinate scaling and the mapping from the argument to approximate physical panel spacing. If the effective coordinates are `V/s`, the corresponding gradient target is `s/t`; identify the actual s rather than assuming it is the bounding-box diagonal. State that this controls intended density, not a guaranteed final edge length. Freeze a small right-handed planar cross-field check, outside the case matrix, and a geometrically scaled copy to check that meaning. Use these to verify a source-defined UV axis/sign mapping and require positive areas under the fixed convention. If the convention is opposite, specify a single fixed conversion before any planned case, then use it for every case and for seam checks. Never infer the convention from a planned output's majority sign or select the lower fold count. The published fold formula, near-zero threshold and quarter-turn/integer-shift seam test can then be reused without changing their tolerances.
+
+5. **Fix the determinism probe and Part B's verification/failure contract.**
+
+   **Location:** Saved evidence, lines 117–124; Part B budget; exit criterion 5.
+
+   **Problem:** “A repeat run on a public case” leaves the case and comparison object open. That observation decides whether roof replay becomes required, so it cannot be chosen after seeing results. “As P5a” also does not fully describe the new lifecycle: in P5a a fold-free kept round proceeds to meshing and clean-up, whereas Part B explicitly stops at a parametrisation. A verifier needs to distinguish this successful evaluation from missing mesher evidence, and a timed-out or failed MIQ case from a completed map.
+
+   **Concrete fix:** Name one public case now (for example K_T1), allow exactly one additional invocation solely for the determinism check, and define byte equality on the saved numerical UV/FUV and required conversion/cut data, excluding timings/log text. Keep the first result regardless of equality; do not choose a favourable repeat or another probe case. Declare the replay branch and its comparisons before running. Preserve the stated saved-output-only limitation if byte determinism fails, and never describe such a claim as independently reproducing MIQ's computation.
+
+   Give Part B an explicit terminal stage/status mapping and required evidence for a completed map, folds/seam failure, MIQ failure, timeout, interruption and parent fault. State precisely what the 900 s covers and retain single-attempt accounting. Verify every completed output independently of its status, and verify a failed partial attempt without demanding nonexistent completed arrays. Do not inherit a requirement to mesh a fold-free MIQ output. Define refreshed-hash regressions for a substituted conversion, bad FUV/corner mapping, altered fold/seam labels and a completed output hidden behind an error.
+
+6. **Make acquisition satisfy the repository's controls before any build.**
+
+   **Location:** Part B, “Isolation”, lines 94–97; root AGENTS.md, external-resource rules.
+
+   **Problem:** Recording download commits and self-computed digests before a build is necessary but insufficient under the supplied rules. The draft leaves the cmake package/version and fetched dependency identities open, and does not require publisher/integrity verification or quarantine before downloaded build code runs. CMake dependency fetching can retrieve and build code during configuration; recording it afterwards would miss the stated ordering requirement.
+
+   **Concrete fix:** Declare a staged acquisition/build boundary. Pin the cmake distribution and libigl/dependency identities; inventory all dependencies actually selected by the build. Record purpose, primary/resolved source URLs, version/commit, licence/notices, timestamp, SHA-256, verification outcome and final location. Stage acquisitions in a fresh quarantine directory, inspect file/archive contents as applicable, and verify publisher signatures or independently published checksums where available before extraction/execution. Explicitly stop for the user if authenticity cannot meet the required risk level. Only then promote approved material into the isolated, ignored evaluation folder and build with recorded flags/tool identities; prevent unreviewed dependency fetches during that build. Complete acquisition before processing private inputs and run the roof evaluation locally without network access. This concerns the future plan only: this review authorizes and performs no acquisition.
+
+**Non-blocking points**
+
+- **P5a remains not passed.** The opening and Part 0 preserve review 3's stop. A new solver or MIQ result cannot repair that historical checkpoint. The failed scientific outcomes and the failed implementation checkpoint are correctly distinguished.
+- **Part 0 captures all four outstanding findings.** Necessary stop/time conditions, status-independent final validation, driver/marker reconciliation, and one legally begun failed final round are all present. Its regression verdicts should mean contradictory records are rejected and honest faults are accepted with the proper charge and no retry. Use current-source valid control bundles that pass before mutation, so a source-identity rejection of an old bundle cannot masquerade as a repaired numerical check. This is particularly relevant once all P5a folders require historical mode.
+- **The area row is mathematically correct.** With e = b−a, f = c−a and s = 2A0, its coordinate gradients are `J_a = (b−c) × n0 / s`, `J_b = f × n0 / s`, `J_c = n0 × e / s`; all auxiliary-normal/centre columns are zero. n0 and A0 must remain those of the starting triangle, including during fresh-row verification. A central-difference check on a perturbed synthetic triangle gave maximum absolute error `1.28e-10`. The seed row is 0.9 to rounding.
+- **Existing solver machinery is compatible with that row.** Append it after the existing limit rows and leave those rows untouched. It participates in working-set prediction/release, nonlinear held-limit acceptance, merit and broken-limit restoration. With `limit_slack = 1e-6`, the accepted projected-area ratio is at least `0.099999`, rather than exactly 0.1, and remains strictly positive. Starting rows are held; their n0/A0 targets never move, so an accepted step cannot simply move a held triangle into the broken/restoration category. This protects facing relative to n0; it does not guarantee facing relative to the changing projected surface normal, the final absolute area, absence of crossings, or coverage. The unchanged independent gates are therefore necessary. No new margin or tolerance is needed merely to preserve positive projected area.
+- **Freeing triangle-only vertices is structurally sound.** Problem allocates coordinates for every V0 vertex, not only vertices used by quads. Departure rows cover all active vertices. A new side slider receives the same two outline equalities as other sliders. Such vertices need no auxiliary quad normal and need not acquire fairness/edge rows. Tangential degrees with no other row are controlled by the existing positive step damping (`delta² I`), rather than making the step singular. A synthetic extra vertex with no quad had both departure rows and, when sliding, both outline rows. Triangle-only face interiors/midpoints still get no new departure samples; that is a declared limitation, not an implicit whole-face deviation guarantee.
+- **The other setup checks remain sensible necessary checks.** With only corners fixed, boundary intervals run corner to corner; count only boundary edges belonging to quads in m and all sliding vertices inside the interval in k. Triangle-only edges contribute no minimum-length requirement. Preserve the all-fixed nonflat-quad and fixed-corner checks. Passing these checks does not establish feasibility.
+- **Part A is a fair comparison of a joint new design.** Unlocking vertices and adding triangle rows are two changes together. Comparing their result with retained P5a outcomes is useful, provided the report names both changes and shows assignment counts/changed vertex IDs. It cannot identify the area row's isolated effect or establish that triangle flips caused the six early stops. A separate lock-only ablation is not required for this stated question. The four SOLVED targets are appropriately reported targets, not requirements for accepting the experiment.
+- **The cross-field projection is a substantive change, already disclosed.** Replacing the second saved gradient by n × X1 makes the field perpendicular. A MIQ improvement would concern this fixed conversion plus the new integration route, not an isolated integration-method effect on an unchanged sheared field. Retaining the original and converted per-triangle vectors/angles makes the qualification assessable; summary wording need not block readiness.
+- **Licence/isolation/privacy intent is appropriate.** The recorded user decision in `.agents/RUN_PLAN.md:44–47` permits the separate GPL evaluation; it does not approve product use or distribution. The full linked dependency inventory still needs the acquisition work in finding 6. The separate ignored tools, inherited separate private run folders, no extraction and local-only roof outputs respect the intended boundary. Keep every roof-derived array, log, count, image and report local. I opened no roof geometry or private evidence file.
+- **“Blocking rows from the solver's record” is currently limited.** With `blocking_limit=False`, the existing record has active counts but not the full rejected trial/row identities available under the blocking option. Do not infer an early-stop cause from those counts. This is outside the required success criteria; disclose unavailable diagnostics rather than turning on a different solver mode.
+
+**Commands run**
+
+All commands used the repository root as cwd. Only scratch files under `/private/tmp` were written. No planned case, pytest suite, driver, build, install, network operation, commit or private geometry access was run. Commands quoted in the historical review log were read, not executed. No subagents were used.
+
+Read-only inspection used the following commands, with focused `sed`/`nl` ranges to recover truncated reads:
+
+```sh
+pwd
+rg --files -g 'AGENTS.md' -g 'INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md' -g 'INCREMENT_12_P5A_FIELD_TO_MESH.md' -g 'IMPLEMENTER_REVIEWER_PROTOCOL.md' -g 'ARCHITECTURE.md' -g 'TASKS.md' -g 'constrained.py' -g '*p5a*' -g '*p5b*' -g '!tests/rhino/**' -g '!Cobra/tests/rhino/**'
+cat AGENTS.md Cobra/AGENTS.md Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md
+cat Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md
+cat Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+cat Cobra/src/facade_copilot/planarize/constrained.py
+tail -n 210 .agents/review-log.md
+rg -n 'Increment 12 / P5a implementation and results review 3|^##|^###' .agents/review-log.md | tail -n 35
+nl -ba Cobra/src/facade_copilot/planarize/constrained.py | sed -n '1,310p'
+nl -ba Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md | sed -n '330,660p'
+sed -n '4627,4785p' .agents/review-log.md
+sed -n '330,400p' Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+sed -n '651,730p' Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+rg -n 'Problem\(|def |solver|final.txt|historical|time.monotonic|seconds|elapsed|outline|fixed|source' Cobra/scripts/increment12_p5a.py
+rg --files Cobra/runs/_tools -g '*miq*' -g '*cross_field*' -g '*singularit*' -g '*comiso*' -g '*LICENSE*' -g '*CMake*' -g '*cut_mesh*' -g '*igl*' 2>/dev/null | head -n 100
+git status --short
+test ! -f .agents/maxwell-cai-handoff.md || cat .agents/maxwell-cai-handoff.md
+sed -n '330,398p' Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+sed -n '651,745p' Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+sed -n '1,230p' Cobra/scripts/increment12_p5a.py
+sed -n '365,475p' Cobra/scripts/increment12_p5a.py
+sed -n '680,730p' Cobra/scripts/increment12_p5a.py
+sed -n '1120,1225p' Cobra/scripts/increment12_p5a.py
+sed -n '230,370p' Cobra/scripts/increment12_p5a.py
+rg -n 'libigl|miq|CoMISo|comiso|cmake' Cobra/DEPENDENCIES.md .agents/RUN_PLAN.md Cobra/scripts/exploratory/p5a/build.sh Cobra/runs/_tools/Directional/CMakeLists.txt
+rg --files Cobra/runs/_tools/Directional -g '*miq*' -g '*cross_field*' -g '*cut_mesh_from_singularities*' -g '*find_cross_field*' -g '*frame_field*'
+sed -n '35,105p' .agents/RUN_PLAN.md
+sed -n '300,330p' Cobra/src/facade_copilot/planarize/constrained.py
+rg -n 'def fixed_and_sliding|def setup_checks|def side_order|def fold|def seam' Cobra/src/facade_copilot/field_mesh.py
+rg --files /private/tmp -g '*miq*' -g '*cross_field*' -g '*cut_mesh_from_singularities*' -g '*MIQ*' -g '!**/tests/rhino/**' 2>/dev/null | head -n 70
+nl -ba Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md
+sed -n '225,300p' Cobra/src/facade_copilot/field_mesh.py
+sed -n '640,680p' Cobra/src/facade_copilot/field_mesh.py
+sed -n '726,775p' Cobra/src/facade_copilot/field_mesh.py
+rg --files /usr/local/Caskroom/miniconda/base/envs/facade-copilot -g '*miq*' -g '*cross_field*' -g '*cut_mesh_from_singularities*' -g '*igl*.pyi' -g '*igl*.py' 2>/dev/null | head -n 50
+ls -la Cobra/runs/_tools
+rg --files Cobra/runs/_tools -g '*.pyi' -g 'miq.h' -g 'miq.cpp' -g 'comb_cross_field.h' -g 'cross_field_mismatch.h' -g 'cut_mesh_from_singularities.h' -g '*igl*' -g '!**/eigen/**' | head -n 70
+sed -n '1,100p' Cobra/ARCHITECTURE.md
+sed -n '1,110p' Cobra/TASKS.md
+sed -n '4179,4215p' .agents/review-log.md
+sed -n '4448,4488p' .agents/review-log.md
+rg -n '^def departure|^def limits' Cobra/src/facade_copilot/test_surfaces.py
+sed -n '420,465p' Cobra/src/facade_copilot/test_surfaces.py
+rg -n 'miq|gradient.size|gradientSize|singularityRound|roundVertices|doRound' Cobra/scripts .agents -g '*.md' -g '*.cpp' -g '*.h' -g '*.py' -g '!**/rhino/**'
+sed -n '310,338p' Cobra/src/facade_copilot/test_surfaces.py
+sed -n '1284,1333p' Cobra/scripts/increment12_p5a.py
+ls Cobra/runs/increment12_p5a_20261030c/source/src/facade_copilot/planarize/
+sed -n '1,65p' Cobra/scripts/exploratory/p5a/build.sh
+sed -n '420,448p' Cobra/src/facade_copilot/planarize/constrained.py
+sed -n '556,610p' Cobra/src/facade_copilot/planarize/constrained.py
+sed -n '740,790p' Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md
+sed -n '4780,4815p' .agents/review-log.md
+rg -n 'def test_.*|_full_bundle|attack|nan|parent|fault|source' Cobra/tests/test_increment12_p5a.py | tail -n 85
+rg -n '^def source_files' Cobra/scripts/increment09_preflight.py
+```
+
+The optional inventory search reported that `Cobra/DEPENDENCIES.md` and `Cobra/runs/_tools/Directional/CMakeLists.txt` do not exist. No MIQ implementation was found in the listed local locations; no network fallback was attempted.
+
+The scratch check source was written by a shell heredoc to `/private/tmp/cobra_p5b_readiness_checks_1.py`, then run as follows:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_readiness_checks_1.py
+```
+
+Exit 0. It checks the independently derived area Jacobian on synthetic coordinates, gives the tiny-triangle growth counterexample, inspects existing departure/outline row support for a synthetic nonquad vertex, and compares only the public archived solver/harness source hashes with their current files. It does not invoke `solve_constrained` or any planned case.
+
+This report was written by a shell heredoc to `/private/tmp/cobra_p5b_readiness_review_1.md`. Final report-format and repository-status checks are recorded below.
+
+Final checks used the same absolute Python with `PYTHONDONTWRITEBYTECODE=1` and a standard-input helper to correct one sentence, assert the exact heading/verdict, six numbered findings, both trailing sections and balanced code fences, and compute SHA-256 values. Result: `Report format: PASS; required changes: 6`. A final `git status --short` matched the initial listing; repository changes were preserved.
+
+Reviewed draft SHA-256: `0ac1bcacd2bcfe6917ace4bf38963cf8df8c96195a8bce28c2b5dd27fdcbd6c5`.
+Scratch-check source SHA-256: `658def9f902d8fc6c3ce4946c2554003dfb1a2db3b7467c3d0386d8df6eb7e94`.
