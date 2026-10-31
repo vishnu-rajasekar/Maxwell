@@ -4970,3 +4970,539 @@ Final checks used the same absolute Python with `PYTHONDONTWRITEBYTECODE=1` and 
 
 Reviewed draft SHA-256: `0ac1bcacd2bcfe6917ace4bf38963cf8df8c96195a8bce28c2b5dd27fdcbd6c5`.
 Scratch-check source SHA-256: `658def9f902d8fc6c3ce4946c2554003dfb1a2db3b7467c3d0386d8df6eb7e94`.
+
+## 2026-10-31 — Increment 13 / P5b readiness review 2
+
+**READY**
+
+**Required changes:** None.
+
+**Non-blocking points**
+
+- **Review 1, change 1: resolved** (`Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md:66–87,106–123`). B explicitly restores the original fixed/sliding/side assignments, projector, settings, chains and `accept=None`. W changes the locks and adds triangle rows together. Both use the ordered reference starting arrays. This is an exact replay control plus a joint method comparison; it does not isolate the area row's effect. The fixed case list is ten cases in each mode, once each.
+
+- **The byte gate is achievable in principle; no construction-level obstruction was found.** This corrects no conclusion from review 1, but supplies the further checks requested here. The current solver, P5a runner, P1b polyline helper, field-mesh module and public surface module all match their archived source files byte for byte. Python, NumPy and SciPy versions also match the reference environment. All 30 named reference files (`solver_input.npz`, `clean.json`, `final.txt` for ten cases) match their archived manifest digests.
+
+  Loading the NPZ preserves the solver's starting floating values. For all ten cases, the saved fixed/sliding/side arrays equal the assignments rebuilt by `fixed_and_sliding`, and the ordered chains loaded from `clean.json` equal those rebuilt by `fm.chains`. These are the chains that determine the existing fairness and chain-limit rows; substituting other chains would change B.
+
+  The original outline projector (`increment12_p5a.py:311–324`) uses the same sampled side curves, the same metre-to-millimetre conversion and `increment10b_p1b.poly_nearest`, whose equal-distance rule picks the lower segment. Every sliding entry has a valid side, no sliding vertex is fixed, and every output row is assigned. Repeated projection of the saved starting sliders is exactly equal and finite; the transverse direction can be formed. K_T1, K_T2 and C_T6 have no sliders. Nothing in this projector requires a fresh mesher run or introduces a random choice.
+
+  All ten archived final arrays serialize back to their original bytes through `np.savetxt(..., fmt="%.17g")`. The text format therefore does not make the comparison impossible. With `triangle_faces=None`, preserving the old row arrays and arithmetic can preserve the same iterates and retained output. This is an implementable regression gate, **not a claim that the future replay has passed**. Sparse numerical computations and deadline behavior still have to be checked by the prescribed replay; a mismatch remains a failure, with no tolerance expansion or replacement baseline.
+
+- **Review 1, change 2: resolved** (`:89–103`). Only a zero or non-finite starting triangle area prevents forming the row. A small positive area is allowed; the final absolute-area test remains separate. An independent synthetic check gives starting area `5e-13 m²`, final area `2e-12 m²`, and a passing relative-area row. This supplies the clear expected answer for the earlier requested growth regression. The stated Jacobian also agrees with central differences on synthetic coordinates: maximum absolute error `1.07e-10`. No solve was used for either check.
+
+- **MIQ is honestly deferred, with no dangling Increment 13 gate** (`:7–11,20,129–134`). The plan identifies review 1's changes 3–6 as unfinished work for Increment 14. No MIQ conversion, scale, orientation, determinism probe, acquisition, build or roof result is required or claimed here. Readiness for Increment 13 does not approve that later plan or close those findings. The retained filename does not expand the stated scope.
+
+- **The scientific gates are fixed before any run** (`:48–61,82,99–104,118–134`). The row uses fixed starting normals/areas and `mu=0.1`; the existing slack gives the stated `0.099999` accepted lower ratio. Settings, limits, independent gates and 600/660-second budgets are inherited from the fixed P5a rules. No lock-only variant, retry, case selection or post-result tuning is allowed. B's exact replay and the verification repairs are gates. W's outcomes, including the four named SOLVED targets, are reported results. There is no required scientific success that the new row makes impossible by construction. Its narrower protection relative to the starting normal is disclosed; the surface-facing, absolute-area, crossing and coverage checks remain necessary.
+
+- **Reading the reference instead of rerunning earlier stages is sound for this question** (`:68–72,106–116`). P5b compares solvers on fixed extracted meshes. Repeating field construction, integration, meshing or clean-up would add upstream variation without testing the new solver. Ordered V/Q/T, tags, UV, numbering, assignments and chains are available in the saved reference; the new verifier must bind imported inputs to that reference and check the declared changes. Coverage still uses P5a's full-domain reference, not the extracted mesh as its own coverage target. The text expressly leaves upstream replay rules in P5a and makes no new claim that those stages were run or independently reproduced here. The implementation can represent imported inputs and new solve attempts without inventing executed upstream stages.
+
+- **Part 0 remains a real prerequisite, and P5a remains not passed** (`:15–16,22–39,120–121`). All four outstanding review-3 defects are carried forward: necessary stop/time conditions, status-independent final validation, driver/marker reconciliation, and an honest failed final integration round. Regressions start from passing current-code controls, preventing an old-source rejection from masquerading as the intended check. An honest parent error remains distinguishable from contradictory evidence. Historical verification of old folders is explicitly limited. These are bounded, testable repairs; readiness does not certify their future implementation or change the old verdict.
+
+**Commands run**
+
+All shell commands ran from `/Users/apple/Desktop/DEV/maxwell`. Only `/private/tmp` files were written. No planned solve, pytest suite, driver, build, install, network operation, commit, repository edit, subagent, `tests/rhino/` file or roof data was used. Historical commands printed while reading the review log were not executed.
+
+Read-only inspection commands are listed below. Repeated/focused reads recovered truncated tool output; the ranges shown are the ranges actually requested.
+
+```sh
+pwd && rg --files -g AGENTS.md -g IMPLEMENTER_REVIEWER_PROTOCOL.md -g ARCHITECTURE.md -g TASKS.md -g INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md -g review-log.md -g increment12_p5a.py -g constrained.py -g .review-test-command -g maxwell-cai-handoff.md -g '!tests/rhino/**' -g '!Cobra/tests/rhino/**' -g '!Cobra/runs/**' -g '!Cobra/data/**' -g '!Cobra/roof/**' -g '!*roof*' . .agents
+cat AGENTS.md Cobra/AGENTS.md Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md Cobra/ARCHITECTURE.md Cobra/TASKS.md
+tail -n 260 .agents/review-log.md
+nl -ba Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md
+rg -n 'Increment 13 / P5b readiness review 1' .agents/review-log.md && cat .agents/maxwell-cai-handoff.md && git status --short
+sed -n '4819,4920p' .agents/review-log.md && sed -n '4627,4785p' .agents/review-log.md
+nl -ba Cobra/src/facade_copilot/planarize/constrained.py | sed -n '1,330p'
+rg -n 'def |solver_input|final.txt|outline|savetxt|Problem\(|solve_constrained|source_files|historical|settings|chains' Cobra/scripts/increment12_p5a.py && nl -ba Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md | sed -n '330,460p'
+sed -n '1,160p' Cobra/ARCHITECTURE.md && sed -n '1,150p' Cobra/TASKS.md
+nl -ba Cobra/src/facade_copilot/planarize/constrained.py | sed -n '1,220p'
+nl -ba Cobra/src/facade_copilot/planarize/constrained.py | sed -n '395,650p'
+rg -n 'def |solver_input|final.txt|outline|savetxt|Problem\(|solve_constrained|historical|chains' Cobra/scripts/increment12_p5a.py
+nl -ba Cobra/scripts/increment12_p5a.py | sed -n '1,230p'
+nl -ba Cobra/scripts/increment12_p5a.py | sed -n '233,445p' && nl -ba Cobra/src/facade_copilot/planarize/constrained.py | sed -n '643,715p'
+rg -n 'def poly_nearest|def side_curve|def fixed_and_sliding|def chains|def setup_checks|def side_order' Cobra/scripts/increment10b_p1b.py Cobra/src/facade_copilot/field_mesh.py && nl -ba Cobra/scripts/increment10b_p1b.py | sed -n '50,130p' && nl -ba Cobra/src/facade_copilot/field_mesh.py | sed -n '640,785p'
+nl -ba Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md | sed -n '330,398p' && nl -ba Cobra/INCREMENT_12_P5A_FIELD_TO_MESH.md | sed -n '458,530p'
+ls -la Cobra/runs/increment12_p5a_20261030c && nl -ba Cobra/src/facade_copilot/field_mesh.py | sed -n '125,180p' && nl -ba Cobra/src/facade_copilot/planarize/constrained.py | sed -n '328,395p' && sed -n '4627,4725p' .agents/review-log.md
+nl -ba Cobra/src/facade_copilot/planarize/constrained.py | sed -n '213,345p' && rg -n 'def project|def _unit|SURFACES' Cobra/src/facade_copilot/test_surfaces.py && cat Cobra/runs/increment12_p5a_20261030c/environment.json
+nl -ba Cobra/src/facade_copilot/test_surfaces.py | sed -n '1,245p' && cat Cobra/runs/increment12_p5a_20261030c/cases/K_T4/clean.json
+```
+
+The scratch source was created by a shell heredoc at `/private/tmp/cobra_p5b_readiness_checks_2.py`. Its initial version checked source identity, assignments/chains, configuration, projection and formatting. After that successful invocation, `apply_patch` changed only this scratch file to add reference-manifest checks, nonzero transverse directions and the two synthetic area checks. Exact execution commands:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_readiness_checks_2.py
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_readiness_checks_2.py > /private/tmp/cobra_p5b_readiness_checks_2.log && cat /private/tmp/cobra_p5b_readiness_checks_2.log
+```
+
+Both exited 0. The source and final log are retained at those paths. The helper imports the existing runner to call loading/configuration/projector helpers and construct rows; it never calls `solve_constrained`, a stage runner or a verifier.
+
+One additional standard-input Python command inspected only the public manifest/source-index structure:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python - <<'PY'
+import json
+from pathlib import Path
+r = Path('Cobra/runs/increment12_p5a_20261030c')
+for f in ('manifest.json', 'source_sha256.json'):
+    obj = json.loads((r / f).read_text())
+    print(f, type(obj).__name__, list(obj)[:5])
+    if f == 'manifest.json':
+        for k, v in list(obj.items())[:2]:
+            print(k, str(v)[:350])
+PY
+```
+
+This report was written by a shell heredoc to `/private/tmp/cobra_p5b_readiness_review_2.md`. Final format, file-digest and repository-status checks used the same absolute Python with `PYTHONDONTWRITEBYTECODE=1`, followed by `git status --short`; results are recorded below.
+
+The initial final-check helper passed the heading/section/fence assertions, then failed its `git status --short` equality assertion: an external commit appeared during the review. It stopped before appending any results to this report. Read-only follow-up commands were:
+
+```sh
+git log -2 --format='%h %ad %s' --date=iso-strict && git show -1 --stat --oneline && shasum -a 256 Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md /private/tmp/cobra_p5b_readiness_checks_2.py && git status --short
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_readiness_checks_2.py > /private/tmp/cobra_p5b_readiness_checks_2_after_commit.log && cat /private/tmp/cobra_p5b_readiness_checks_2_after_commit.log && nl -ba Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md
+```
+
+The new HEAD is `78b8fd3` (2026-10-31T01:53:03Z), which commits the P5a work and this 134-line draft. I did not create that commit. Rereading the draft found the same reviewed text, and the scratch checks passed again, including every archived/current numerical source comparison. The verdict therefore stands. The final status contains only the pre-existing `.claude/settings.json` change and untracked `.codex/`, `Mappers/`, `reports/` and `research_notes/`; it is **not** claimed equal to the opening status.
+
+Reviewed draft SHA-256: `6a98f29c1cd9e8d350e5008d9dd08d09ed2af6584545c9206859c0196491174c`.
+
+Scratch-check source SHA-256: `9d2757da281d2c49c0587752bbf485cc465cca96da05bf50b5cda7141bfff8d4`.
+
+Final report-format and recorded-digest checks: PASS. No solve was run.
+
+## 2026-10-31 — Increment 13 / P5b implementation and results review 1
+
+**REPAIR REQUIRED**
+
+| Frozen exit criterion / review-3 finding | Verdict | Evidence |
+|---|---|---|
+| Exit 1: Part 0, including earlier attacks on current-code controls | Not met in full | The original attacks now fail for their intended reasons, and the original parent faults verify. New full-copy attacks still expose impossible solver records and an unchecked final integration round; findings 1 and 6. |
+| Exit 2: additive solver, ten exact B replays, Jacobian, canonical suite | Met | All ten saved B finals are byte-identical to the pinned reference. Inspection finds only the declared additive solver changes. Existing rows agree exactly with the new rows disabled; the central-difference regression passes. Canonical suite: 612 passed, 1 warning in 1287.82s (0:21:27). |
+| Exit 3: W results reported, including the four targets | Met for the numerical results | The ten rows of the Results table agree with the evidence and fresh checks. K_T2 independently passes every frozen gate; one of four targets is met. The losses of flatness are reported honestly. |
+| Exit 4: independent Class B checkpoint | REPAIR REQUIRED | The defects below concern checking and evidence, not the mixed scientific outcome. |
+| Review 3 finding 1: necessary solver stop/time conditions | Partly resolved | Original `solver_max_iters` and `nan_step_times` probes are rejected on a passing current-code D0 control. `converged` with `qualifying=false` still passes; finding 1. |
+| Review 3 finding 2: generic ERROR must not hide retained final evidence | Original P5a defect resolved; P5b B has the same kind of bypass | `error_invalid_final` is rejected on current P5a and P5b W copies. Changing B to ERROR still hides a one-row final and a false retained byte-match claim; finding 3. |
+| Review 3 finding 3: return codes and marker counts | Completed-round probes resolved; pending-round hole remains | Original `return_codes` and `marker_counts` are rejected. A contradictory marker beside complete corner functions in the pending final round is ignored; finding 6. |
+| Review 3 finding 4: fault after integration starts | Original reproduction resolved | The real D0 preparation and field run, followed by a fault immediately after the real integration start, produces ERROR and verifies with 301.05 s charged, preserved field diagnostics, r00 weights and no r01/retry. The new exemption needs the bounded checks in finding 6. |
+| Modes, imported reference, settings, setup and numerical gates | Met for this run | Correct B/W assignments and ordered imported arrays/chains; pinned reference checks; corners-only W locks; all side vertices slide; T is supplied only in W. Setup uses corner-to-corner intervals, quad edges only, positive starting triangle area and the unchanged fixed-quad test. No gate, tolerance, weight or budget change found. |
+| Saved evidence, ledger and verification contract | Not met | Missing solve evidence, unchecked assignment reports, contradictory stage records and the B ERROR bypass can pass full verification after both hash levels are refreshed; findings 2–5. |
+
+### Numbered findings
+
+1. **The shared solver check still accepts a stop the solver cannot return.**
+
+   **Location:** `Cobra/scripts/increment12_p5a.py:1158–1185`, called by P5b at `increment13_p5b.py:320–324`; the actual stop paths are in `constrained.py:608–706`.
+
+   **Problem:** The finite-time and early `max_iters` repairs work, but the check still omits necessary conditions for other stops. `converged` implies a qualifying iterate: both the seed and step convergence paths call `judge`, and `done` includes `qualifies`. The verifier accepts `stop=termination="converged"` together with `qualifying=false`. This is a contradiction inside the saved solver record; detecting it requires no solve replay. The final geometry check does not repair this inconsistency. P5b also accepts changing only the original 26-second solver stop to `cancelled`, setting `deadline_hit=true`, and changing the duplicate stop, while retaining a SOLVED case and successful stage. Its last callback is 26.124 s, which cannot trigger the 600-second callback. This full-copy `attacks/false_early_cancel` probe returns the same false PASS.
+
+   **Reproduction:** Start with the passing current-code D0 control at `/private/tmp/cobra_p5b_impl_review_1_part0/control`. In a full copy, change only `solver.json.qualifying` and its duplicate in `case.json.solver` to false, retaining `converged`, the geometry and all steps. Rebuild results and both hash levels. Full P5a verification returns `ok=true, errors=[], flags=[]`. The same attack on the complete public P5b folder also returns that exact false PASS. Sources, settings and inputs are unchanged. See `part0_extra/converged_but_not_qualifying` and `extra_attacks/converged_but_not_qualifying` under the review's scratch paths.
+
+   The new `max_iters` test also uses a reverse implication it cannot justify: it rejects `no acceptable step`, `singular step` or `cancelled` at iteration 200. Those paths can break the loop on its final iteration. A direct record with 199 accepted steps followed by rejection at 200 is refused solely by this condition. This direct check is a test of the condition, not a claimed numerical run.
+
+   **Concrete fix:** Enforce the necessary conditions of each actual path, including `converged => qualifying`. Check cancellation against the harness's real deadline evidence, including its last callback time, rather than only pairing two labels. Make `max_iters => iterations == budget` one-way, allowing another stop at the last iteration. Add current-control regressions for these contradictions and the legal last-iteration paths. Preserve the explicit limit that verification does not reproduce termination by rerunning the solve.
+
+2. **P5b can certify a completed solve after its solver record has been removed.**
+
+   **Location:** `Cobra/scripts/increment13_p5b.py:320–330`; inherited saved-evidence requirements in P5a, “Saved per case”; P5b specification lines 101 and 108.
+
+   **Problem:** `_verify_case` checks `solver.json` only if it exists. A case can retain a successful solve stage, SOLVED label and summarized solver claims without the record containing its steps, times and termination. P5a's required-file checks were not carried into P5b. A refreshed ledger and manifest then conceal the omission.
+
+   **Reproduction:** Delete only `cases/W_K_T2/solver.json` from a complete public P5b copy, refresh every per-case digest and the full manifest, and call unmodified full `verify`. It returns `ok=true, errors=[], flags=[]` (`attacks/missing_solver`).
+
+   **Concrete fix:** Require the solver record for every completed solve and for the timeout paths where the child returned a record; reconcile evidence requirements with the stage outcome. Preserve honest failures before such output exists. Add a full-copy deletion regression whose control first passes. Merely validating an optional record is insufficient.
+
+3. **An ERROR label bypasses B's retained final-output and byte-match checks.**
+
+   **Location:** `Cobra/scripts/increment13_p5b.py:331–335`; the inherited Part 0 rule and P5b's explicit byte-comparison requirement at specification lines 25–29 and 113.
+
+   **Problem:** In B, byte-claim validation runs only for REPRODUCED/DIFFERS, and the function returns before the shape/finiteness checks used by W. An ERROR can retain a successful solver, `byte_identical=true`, and invalid final geometry without any contradiction being reported. An honest parent error after a solve is allowed; its retained claims still need checking.
+
+   **Reproduction:** In a complete public copy, set B_K_T2's case and ledger status to ERROR, keep its successful solve stage and solver record, retain `byte_identical=true`, and replace its final with `0 0 0\n`. Rebuild results and hashes. Full verification returns `ok=true, errors=[], flags=[]`. The probe also uses an error reason unrelated to the solve; that too is accepted. Copy: `/private/tmp/cobra_p5b_impl_review_1_extra_attacks/baseline_error_invalid_final`.
+
+   **Concrete fix:** Validate every retained final's shape and finiteness in both modes, and every retained byte-match claim regardless of status. Reconcile ERROR reasons with the last stage while permitting an error during parent postprocessing. Add this exact full-copy regression. Do not impose W's geometric gates on B.
+
+4. **P5b's stage check does not fully reconcile its log, timeout and solver evidence.**
+
+   **Location:** `Cobra/scripts/increment13_p5b.py:253–278,320–324`; `increment12_p5a.py:808–815` reads only end events.
+
+   **Problem:** Comparing only the extracted end events is weaker than P5a's start/end reconciliation. The verifier accepts an extra solve-start event without accounting for it. It also lacks the inherited check connecting a solve TIMEOUT with the solver's deadline record. These are observable contradictions within the declared lifecycle scope.
+
+   **Reproduction:** Prepend one `{"event":"start","stage":"solve"}` event to W_K_T2's otherwise unchanged log in a complete public copy and refresh hashes. Full verification returns `ok=true, errors=[], flags=[]` (`extra_attacks/duplicate_solve_start`). In `attacks/false_timeout`, set W_K_T2 to TIMEOUT with `why="solve"`, set the paired stage/end event to timeout and charge its full 600-second slot. Keep the original solver record: `converged`, 26.14 s, last callback 26.124 s, `deadline_hit=false`. Rebuild results and hashes. Full verification again returns `ok=true, errors=[], flags=[]`.
+
+   **Concrete fix:** Require a legal paired start/end sequence for the sole attempted solve, with no unexplained extra starts. Reconcile timeout/error/completed outcomes with the retained solver record and the deadline callback's necessary time conditions. Test both contradictions on complete copies, and keep honest outer timeouts without child output distinguishable from a child that returned normally.
+
+5. **The required assignment report omits changed vertex IDs, and false reports are not checked.**
+
+   **Location:** `Cobra/scripts/increment13_p5b.py:152,194–208,281–310`; frozen specification lines 82–84.
+
+   **Problem:** The frozen plan requires assignment counts and changed vertex IDs per case. The run records only fixed/sliding/original-fixed counts; it does not report changed IDs. The verifier checks the actual arrays correctly but never rebuilds the separate assignment report. It also does not bind `case.json`'s id/mode/mesh/field/surface fields to the planned case. Thus contradictory per-case evidence can be presented as verified even when its numerical arrays remain correct.
+
+   **Reproduction:** In a complete public copy, change W_K_T2's assignment counts to 999 and rebuild results and hashes. Full verification returns `ok=true, errors=[], flags=[]` (`attacks/false_assignment_report`). A separate full-copy attack replaces that record's identity fields with those of other modes/cases while retaining the correct directory, arrays and result. Full verification again returns `ok=true, errors=[], flags=[]` (`attacks/wrong_case_identity`). The original unaltered case contains no changed-ID report.
+
+   **Concrete fix:** Derive and save the assignment counts and the vertex IDs whose fixed/sliding/free assignment changed from B to W. Recompute those reports in verification, and require all per-case identity fields to equal the plan and ledger entry. This needs no solve, gate change or new experiment; it can be derived from the pinned reference and saved starts.
+
+6. **The pending-round exemption suppresses checks on retained completed integration evidence.**
+
+   **Location:** `Cobra/scripts/increment12_p5a.py:1030–1036,1084–1087`; `_round:481–490` writes weights before starting integration.
+
+   **Problem:** The repair correctly stops treating the honest integration-start fault as a completed round. However, it then excludes that directory from all normal round checks and checks only weights, only if present. A completion marker beside complete corner functions can contradict those functions without detection. Removing the already-written input weights also passes. A failed stage does not make retained completed numerical output exempt from the marker-count rule.
+
+   **Reproduction:** The control is the fresh honest fault folder `/private/tmp/cobra_p5b_impl_review_1_part0/parent_integration`, which first verifies with no flags. In one full copy, add the complete current-control `corners.txt` and `integrated.done`, then change the marker to `folded 500 zero_area 600`. The corner functions are fold-free. Full verification returns `ok=true, errors=[], flags=[]`. In another copy, delete only r00's weights; it also passes. Multiplying the weights by three is correctly rejected, showing the deletion bypass. Every copy has refreshed hashes. See `/private/tmp/cobra_p5b_impl_review_1_pending/`.
+
+   **Concrete fix:** Keep the one failed final round distinct, but validate the data that its completion marker certifies whenever that marker exists, including shape, finite functions, recomputed counts and the decision to mesh. Require the weights that necessarily precede a recorded integration start, with the prescribed round/update and shape. Do not demand nonexistent completed output from the original honest fault and do not retry it. Add both positive and negative controls.
+
+### Items for the human or the next plan
+
+- Return these bounded checking/evidence repairs to the implementer under the unchanged P5b criteria. This is review 1; the agreed limit remains at most two repair rounds. Do not advance this Class B checkpoint before a passing independent review.
+- Keep P5a stopped with its failed historical checkpoint. Passing current-code controls or repairing shared checks does not retrospectively pass its old folders.
+- Treat K_T2 as one solved public control under the frozen sampled checks. W changed locks and triangle rows together; these data cannot separate their effects or establish a general method.
+- Any study of the remaining early stops, a different method, or the deferred MIQ/roof route belongs to a separately reviewed plan. Do not tune mu, loosen a gate, select a favourable case or retry the retained planned solves in response to this review.
+
+### Non-blocking points
+
+- **The production solver change is additive.** Comparing the complete solver diff with both HEAD and the reference archive finds only the optional triangle argument, starting-reference helper, appended rows and argument forwarding. No existing row, weight, active-set/restoration step, retention rule or tolerance changed. With None, the original arrays/arithmetic remain on the old path. All ten stored B results are byte-exact matches; this review independently checked the bytes rather than accepting the summary flag.
+- **The rows use the start in both solve and replay.** `Problem` builds n0/A0 from V0 once. `rows_at` now forwards `triangle_faces` while still constructing the Problem from V0, not the final V. All ten saved W n0/A0 arrays equal independently computed starting cross products and areas. The added rows equal the stated formula; the existing rows and Jacobian blocks remain unchanged. The central-difference regression, including zero auxiliary columns, passes. Small positive starting areas are allowed; zero/nonfinite areas stop setup. There is no new triangle flatness/edge/fairness objective or triangle-interior departure sampling.
+- **K_T2's SOLVED claim is supported.** A separate geometry script, without calling `p5a.judge` or `qualifying_recheck` for its independent gate calculation, redoes flatness, edge/angle/convexity, aspect, departure samples, chain ratios/turns, fixed positions, side distance/order, triangle area/facing and finite coordinates. It independently invokes the frozen coverage and crossing routines against the full-domain reference. All 15 gates pass: 100 quads, 84 triangles; normalized flatness about 5.87e-15; minimum triangle area 1.51524e-6 m²; minimum surface-facing dot product 3.03048e-6 m²; no counted crossings; coverage 1.0 and gap 38.57665 mm. Departure is 0.0539023489 m against 0.0539028880 m. Fresh original-start rows also pass in the official verification. This confirms the retained geometry, not a second independent optimization run or a continuous geometric certificate. The frozen crossing exclusions and finite coverage/departure samples still define the claim.
+- **The Results table and explanatory items agree with the numerical evidence.** All ten W statuses, failed-gate lists, flatness values, flips, stops and iterations agree. K_T1's one failing triangle is ID 60, vertices [97,138,136]. Its final edges are 2.22182, 2.21834 and 0.038965 m; area grows from 0.00164576 to 0.0430782 m² (26.1753 times); the normal turns 89.4259 degrees from its start. Its surface-facing value is −4.83940e-5 m² while its projected-start area ratio is still 0.262281, above the row's lower bound. The stated explanation is supported. K_T4/C_T4 each stop at iteration 2 after one accepted step, with flatness 2.62397e-6 and maximum movement 0.0003169174 m. Both changes apply jointly and the cause is correctly left unknown. The other six remain NOT_SOLVED; no infeasibility conclusion is justified or claimed.
+- **The mixed scientific outcome does not cause this failed verdict.** One of the four targets is solved, none of W's triangles flips relative to its start, and flatness worsens on two cases. The text preserves the surface-facing gate and does not credit the row alone. The recorded charge is 396.58 s, correctly rounded to 397 s in Results. The earlier public P1c folder also verifies with its expected stale-solver-source warning.
+- **Redundant row-reference metadata:** removing `triangle_rows.npz` is accepted, whereas changing its n0 or A0 is rejected. The verifier still independently derives the actual rows from the immutable start. I do not count deletion of this redundant derived file as a separate scientific false PASS; missing `solver.json` in finding 2 is materially different because it removes the required solve history and timing record.
+
+### Commands run and results
+
+Commands ran from `/Users/apple/Desktop/DEV/maxwell` unless they explicitly changed to `Cobra/`. Only scratch scripts, reports and evidence copies were authored under `/private/tmp`; the canonical test runner could create its usual transient caches. No repository source/evidence edit, commit, install, build, network access, subagent, `tests/rhino/` inspection or roof-geometry access was performed. No planned solve was rerun. The new solves and deliberate parent faults used only the unplanned D0 test surface. The reference folder was read only.
+
+Read-only inspection used `pwd`, bounded `rg --files` searches excluding Rhino/private geometry, `cat`, `sed -n`, `nl -ba`, `tail`, `rg -n`, `git status --short`, `git diff --stat/--numstat`, and `git diff --` for the specified implementation/tests and changed results/handoff files. Files read included the two AGENTS files, protocol, architecture/tasks, `.review-test-command`, the active-handoff existence check, the P5a review-3 and both P5b readiness reviews, the frozen spec and Results, named source/tests, public evidence, and the relevant geometry routines. The historical review text's printed commands were not executed. A diagnostic `ps -Ao ...` was denied by the sandbox; `du -sh`, `stat -f` and the clock were used only for scratch-job progress. No permission escalation was attempted. `git diff --check` reports one extra blank line at the end of test_increment12_p5a.py; this has no numerical effect and is not a required change.
+
+The canonical command was read from `.review-test-command` and run unchanged:
+
+```sh
+cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q
+```
+
+Exit 0: **612 passed, 1 warning in 1287.82s (0:21:27)**. Initial conda/sysctl sandbox notices did not prevent execution. Full log: `/private/tmp/cobra_p5b_impl_review_1_pytest.log`.
+
+Other verification commands used this absolute interpreter, with `PYTHONDONTWRITEBYTECODE=1`:
+
+```sh
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment13_p5b.py --verify Cobra/runs/increment13_p5b_20261031
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment10c_p1c.py --verify Cobra/runs/increment10c_p1c_20261028b
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_1_geometry.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_1_part0.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_1_part0_extra.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_1_pending.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_1_p5b_attacks.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_1_extra.py
+```
+
+The official P5b command exited 0, `VERIFY PASS`, no flags. The P1c command exited 0, VERIFY PASS, with the expected warning that constrained.py changed; there were no flags. The geometry script exited 0 and its final assertion that every independently calculated K_T2 gate passes succeeded. Its per-case byte comparisons, starting-row checks and numerical table are saved in `/private/tmp/cobra_p5b_impl_review_1_geometry.log`.
+
+The Part 0 script creates and fully verifies a current-code control before attacking full copies. It adapts the retained review-3 attack definitions to that new D0 control; it does not use historical-source rejection as its test. Sixteen earlier attack forms plus the seven review-3 extra forms are rejected. The combined missing-required-evidence/fractional-matching attack is also rejected. The requested review-3 probes report:
+
+| Probe | Result |
+|---|---|
+| solver_max_iters | Rejected: max_iters at 126 of 200 iterations |
+| nan_step_times | Rejected: times not finite and non-negative |
+| error_invalid_final | Rejected: final shape differs from input |
+| return_codes | Rejected: successful field/mesher with rc 10/13 |
+| marker_counts | Rejected: marker differs from recomputed counts |
+| fault after integration start | Honest ERROR verifies; 301.05 s charged, field retained, r00 weights present, no r01 |
+| field-start fault | Honest ERROR verifies; full 120 s charged |
+| damaged-digest / missing-final-ledger-entry resume | Both refused before a launch sentinel could run |
+
+The extra Part 0 convergence contradiction falsely passes. The pending-round control first passes, then missing weights and a contradictory retained completion marker falsely pass; changed weights and the combined prior attack are rejected. Logs and complete copies are retained under the corresponding `/private/tmp/cobra_p5b_impl_review_1_part0*` and `_pending*` paths. Probe scripts exit 0 when they finish collecting outcomes; the reported verifier result is the result of each attack.
+
+Every P5b attack starts from a complete copy of all 20 public cases, refreshes all per-case hashes and the full manifest, and calls the unmodified full verifier with the default pinned reference. No source/configuration/verifier monkeypatch was used. A read-only helper also confirmed that the actual 20 public logs each contain one paired successful solve, the reference manifest matches its pin, and its archived solver equals `git show HEAD:Cobra/src/facade_copilot/planarize/constrained.py`. For changed JSON claims, summaries were also rebuilt so a stale summary cannot supply a false rejection. Outcomes:
+
+| Full-copy P5b attack | Full verifier outcome | Seconds |
+|---|---|---:|
+| changed_A0 | Rejected | 107.97 |
+| changed_T | Rejected | 97.21 |
+| changed_assignment | Rejected | 97.20 |
+| changed_n0 | Rejected | 107.98 |
+| error_invalid_final | Rejected | 82.35 |
+| false_assignment_report | **FALSE PASS**, no errors/flags | 97.44 |
+| false_byte_match | Rejected | 99.80 |
+| false_early_cancel | **FALSE PASS**, no errors/flags | 93.54 |
+| false_timeout | **FALSE PASS**, no errors/flags | 97.44 |
+| missing_solver | **FALSE PASS**, no errors/flags | 96.83 |
+| missing_source | Rejected | 89.81 |
+| missing_triangle_rows | Accepted; redundant derived metadata, not counted separately | 96.83 |
+| nan_charged | Rejected | 88.10 |
+| nan_step_times | Rejected | 91.00 |
+| return_codes | Rejected | 90.27 |
+| solver_max_iters | Rejected | 93.54 |
+| substituted_reference_digest | Rejected | 99.80 |
+| wrong_case_identity | **FALSE PASS**, no errors/flags | 90.21 |
+| baseline_error_invalid_final | **FALSE PASS**, no errors/flags | 79.08 |
+| converged_but_not_qualifying | **FALSE PASS**, no errors/flags | 108.60 |
+| duplicate_solve_start | **FALSE PASS**, no errors/flags | 108.62 |
+
+Eight false passes in 21 public-copy attacks, excluding the accepted deletion of redundant row metadata. The fresh Part 0 copies supply three further false passes: the convergence contradiction and the two pending-round probes. These are failures of internal checking, not evidence that the original retained geometry is false.
+
+Final checks: Repository status equals the recorded pre-probe status; all seven reviewed source/test/specification SHA-256 values remain unchanged. The archived reference solver equals HEAD, so the reviewed solver diff is also the complete diff against that reference. All 20 actual case logs contain exactly one successful solve start/end pair. The reference manifest remains pinned at `be44abae11044bf15a67341e3c3dae97cb7968931c5a831223ccfd8dec6b0934`. The reviewed specification SHA-256 is `623a6281b4225c866baff64dbb63c7ea8f8cedadb5bfbed45c5d57bdcffef9ca`. Report heading, six numbered findings, required section order, balanced code fences and absence of unresolved placeholders were checked. The finish helper is `/private/tmp/cobra_p5b_impl_review_1_finish.py`; it uses read-only Git status/source reads and SHA-256 checks, then writes only scratch output.
+
+
+## 2026-10-31 — Increment 13 / P5b implementation and results review 2
+
+**REPAIR REQUIRED**
+
+| Review-1 finding / frozen exit criterion | Verdict | Evidence |
+|---|---|---|
+| Finding 1: necessary solver stop and deadline conditions | Partly resolved; repair introduced another bypass | The original convergence and early-cancellation attacks are rejected. Legal last-iteration rejection/cancellation records pass. Newly accepting `contradictory locked corners` without its early-return conditions permits an impossible retained history; finding 1 below. |
+| Finding 2: required solver record | Resolved | Full-copy `missing_solver` is rejected because a normally returned solve requires both `solver.json` and `final.txt`. |
+| Finding 3: B ERROR must not hide retained output or byte claims | Resolved | The original malformed-final attack is rejected. Shape/finiteness checks now precede the B return, and retained byte claims are checked independently of status. |
+| Finding 4: reconcile stages, logs and timeout records | Partly resolved | The normal solve path checks paired events and child deadline evidence. The newly added pre-solve ERROR exception skips those checks and permits a contradictory log; finding 2 below. Honest-path limits are recorded below. |
+| Finding 5: assignment report and case identity | Resolved | Counts and changed-ID lists are saved and rebuilt from the reference. Case identity is compared with the plan. Full-copy attacks and the canonical regressions test these rules. |
+| Finding 6: pending integration round | Partly resolved | Missing/wrong weights, a false marker, absent functions and nonfinite functions are rejected on full copies of a fresh passing P5a fault control. Changing its label to `INTEGRATION_ERROR` restores the marker bypass; finding 3 below. |
+| Exit 1: Part 0, earlier attacks, honest faults, correct charge and no retry | Not met in full | All 23 inherited P5a attack forms are rejected on a fresh current-code control; the original parent faults verify. The new false passes and honest-path failures below remain. |
+| Exit 2: additive solver, ten exact B replays, Jacobian, canonical suite | Met | All ten B finals match the pinned reference byte for byte. The production solver is unchanged from the first P5b archive; its complete diff is additive. Independent row and geometry checks pass. Exit 0: **627 passed, 1 warning in 1383.67s (0:23:03)**. Full log: `/private/tmp/cobra_p5b_impl_review_2_pytest.log`. Sandbox sysctl notices were emitted; the suite executed with the absolute environment interpreter. The single warning is a refused write to `/Users/apple/.pytest_cache`, outside the writable workspace. |
+| Exit 3: report all W outcomes, including losses and four targets | Met | All ten reported statuses, failed gates, flatness values, flips, stops and iteration counts match `..b`. K_T2 independently passes all 15 frozen gates. One of four targets is met; the two losses of flatness and unknown feasibility of the other starts are disclosed. |
+| Exit 4: independent Class B checkpoint | REPAIR REQUIRED | The mixed scientific result is acceptable. The remaining defects concern evidence consistency and honest lifecycle handling. |
+
+### Numbered findings
+
+1. **The new locked-corner stop exemption accepts an impossible solver history.**
+
+   **Location:** `Cobra/scripts/increment12_p5a.py:1174–1188`, called by P5b's verifier; actual early return at `Cobra/src/facade_copilot/planarize/constrained.py:445–448`.
+
+   **Problem:** Repair 1 adds `contradictory locked corners` to the accepted stops and exempts it from the iteration/step-count relation, but checks none of that path's necessary conditions. The actual solver returns immediately with zero iterations, no accepted steps or callbacks, and `qualifying=false`. A record saying this happened after 82 accepted steps, with `qualifying=true`, is internally impossible. This needs no optimization replay to detect.
+
+   **Reproduction:** Full public copy `/private/tmp/cobra_p5b_impl_review_2_extra/contradictory_locked_after_steps`. Change only W_K_T2's `solver.json.stop` and `termination` to `contradictory locked corners` and its duplicate summary stop. Retain the 82 iterations, steps, callback times, qualification and SOLVED geometry. Rebuild the summary and both hash levels. Unmodified full verification returns `ok=true, errors=[], flags=[]` (118.14 s).
+
+   **Concrete fix:** Check this early return's actual necessary conditions, including zero iterations, empty steps/times, non-qualification and the locked-corner conflict in the start. Keep the repaired one-way `max_iters` condition. Add this full-copy regression and a legal early-return control. Do not rerun or tune the public solves.
+
+2. **The new pre-solve ERROR exception bypasses log reconciliation.**
+
+   **Location:** `Cobra/scripts/increment13_p5b.py:271–272`, before the checks at 284–305.
+
+   **Problem:** Returning immediately for the synthetic `field` fault record skips event pairing, agreement with the actual log, return-code/time checks and consistency with retained solve evidence. The exception intended to preserve honest faults can now certify an error before any solve while the unchanged log records a completed solve.
+
+   **Reproduction:** Full public copy `/private/tmp/cobra_p5b_impl_review_2_extra/field_error_mismatched_log`. Change W_K_T2's case/ledger status to ERROR, its reason to `field: fabricated parent fault`, and its case-stage list to one `field/error/120 s/rc=null` entry; charge 120 s. Leave `stages.jsonl` unchanged: it still records the original successful solve. Leave the solver record and final unchanged. Rebuild summary and hashes. Full verification returns `ok=true, errors=[], flags=[]` (118.14 s).
+
+   **Concrete fix:** Validate the pre-solve exception as a lifecycle path, including its paired log, charge, time/return-code conditions and absence of evidence requiring an attempted solve. Apply common reconciliation before any early return. Keep the honest before/after-start controls passing. The repair text's claim that the log must fit the stage needs to hold on this path too.
+
+3. **INTEGRATION_ERROR still suppresses the pending-round marker check.**
+
+   **Location:** `Cobra/scripts/increment12_p5a.py:1089` and P5b specification, “Repair round 1”, finding 6.
+
+   **Problem:** The new check deliberately skips every retained marker when the case says `INTEGRATION_ERROR`. A label alone therefore still hides a contradiction between complete, finite corner functions and their completion marker. This is the original pending-round defect with a different accepted status, not a consistent rewrite of the evidence.
+
+   **Reproduction:** First create and fully verify the current-code D0 parent fault immediately after integration starts. The control passes with 301.14 s charged, r00 weights retained and no retry. In its full copy `/private/tmp/cobra_p5b_impl_review_2_lifecycle/integration_error_bad_marker`, add the control reference's complete fold-free `corners.txt` and a marker saying `folded 500 zero_area 600`; change case/ledger status to `INTEGRATION_ERROR`, rebuild the summary and both hash levels. Full P5a verification returns `ok=true, errors=[], flags=[]`. The same marker under the original ERROR label is correctly rejected.
+
+   **Concrete fix:** Check every retained marker against any complete, finite functions, regardless of status. Where an integration error records missing or invalid functions, reconcile that failure explicitly instead of exempting the whole status. Preserve the untouched honest fault and legitimate integration-error paths. Add the status-variant regression. Make the repair text's unconditional marker claim true.
+
+4. **A real outer timeout is rejected for its unavoidable observer overhead.**
+
+   **Location:** `Cobra/scripts/increment13_p5b.py:286–287`; the measured subprocess timeout in `increment12_p5a.py:450–459`. The inherited P5a check at 942–946 uses the same strict elapsed-time ceiling.
+
+   **Problem:** The parent passes exactly 660 seconds to `subprocess.run(timeout=...)`, then measures elapsed time after the timeout has been raised and the process ended. That elapsed time includes timeout handling and shutdown. Requiring it to be at most exactly 660 seconds rejects an honest expiry of the frozen budget.
+
+   **Reproduction:** `/private/tmp/cobra_p5b_impl_review_2_outer/outer_timeout`. On a fresh synthetic reference, inject a sleeping child for the first B solve while keeping the real parent runner, real clock and original 660-second allowance. There is no sleep or clock substitution in verification. The parent actually waits for `TimeoutExpired`, records `TIMEOUT`, `why=solve`, `rc=null`, no solver record or final, and 660.018 seconds. Full verification returns false solely with `B_K_D0: solve took 660.018 s, above the allowance`. The W control completes normally. The helper's total 710.63 seconds includes that case and verification as well as the timeout.
+
+   **Concrete fix:** Represent and check the 660-second child execution budget separately from measured parent timeout/cleanup overhead. Keep charging measured elapsed time honestly and preserve the existing solve budget; do not increase it or introduce an arbitrary acceptance window. Add an actual outer-expiry regression, or a test of the same runner outcome with explicit budget/overhead evidence, that verifies without requiring nonexistent child output.
+
+5. **An honest parent fault before start output is written still fails verification.**
+
+   **Location:** `Cobra/scripts/increment13_p5b.py:149–152,331–343`, together with the new pre-solve-fault exception at 271–272.
+
+   **Problem:** The repair recognizes a parent fault before the solve, and allows its assignment report to be absent, but still unconditionally requires `start.npz`. The same legal fault path is accepted immediately before `Stages.begin` and refused earlier in setup, although no solve was attempted in either case. This violates the frozen honest-fault requirement; it is not a reason to waive missing inputs for an attempted solve.
+
+   **Reproduction:** `/private/tmp/cobra_p5b_impl_review_2_lifecycle/p5b_before_start_output`. With the real `create`/`run_case`/`_fault` lifecycle, inject a parent exception at the start of `_save_start`, before it writes anything. Restore the helper before verifying. Both cases are sealed once as ERROR, with the real paired fallback `field` log and 120-second fault charge, and no solve or retry. Full verification rejects only `B_K_D0: start.npz is required and is missing` and the corresponding W error. The fresh reference and normal control both first pass. Faults just before and just after solve-start logging pass, as does a parent postprocessing fault after a good solve.
+
+   **Concrete fix:** Make required evidence depend on whether setup/solve reached the point that necessarily writes it. Validate retained inputs exactly; require them for every attempted solve. Allow their absence on the narrowly checked pre-output parent-fault path, while retaining the log/file consistency checks required by finding 2. Add the earlier fault as a positive control.
+
+### Items for the human or the next plan
+
+- Keep this Class B checkpoint stopped. These are bounded checking repairs under the unchanged criteria; one repair round remains before the agreed two-round limit. A further failed review after that round returns to the human.
+- Keep P5a's failed historical checkpoint unchanged. Passing current controls does not pass its old folders.
+- K_T2 supports one solved public control under the frozen sampled checks. W changes locks and triangle rows together; their effects cannot be separated here. Broader claims, diagnosis of early stops, method variants, MIQ and roof work require a separate plan. Do not tune μ, loosen a gate or select/retry public cases in response to this review.
+
+### Non-blocking points
+
+- **The final-byte claim is true.** Independent byte reads and SHA-256 checks find all 20 `..b` finals identical to the first P5b run, and all ten B finals identical to the pinned P5a finals. This repeats the same numerical result; it does not add an independent scientific sample. The actual charge is 388.44 s, correctly rounded to 388 s in Results.
+- **The numerical Results stay within the evidence.** The independent K_T2 calculation gives 100 quads, 84 triangles, normalized flatness about 5.87e-15, minimum triangle area 1.51524e-6 m², minimum surface-facing value 3.03048e-6 m², zero counted crossings, coverage 1.0 and gap 38.57665 mm. Departure is 0.0539023489 m against the unchanged 0.0539028880 m limit. The finite samples and frozen crossing exclusions still define the claim. K_T1's sliver explanation and the small movement/flatness loss of K_T4 and C_T4 also match the independent calculations. None of the checking defects establishes that these retained finals are wrong.
+- **The solver repair did not change the numerical method.** Its source matches the first P5b archive exactly. Comparing with HEAD shows only the declared optional triangle argument, fixed starting normal/area helper, appended rows and forwarding. Independent checks on all ten W cases reproduce n₀/A₀ and the appended area formula, leave existing rows/Jacobian blocks exact, and confirm central differences. No existing gate, tolerance, weight, retention rule or solve setting was weakened.
+- **Redundant triangle metadata is optional as disclosed.** Deleting `triangle_rows.npz` is accepted; changing retained n₀/A₀ is rejected. The actual rows are rebuilt from the immutable start, so deletion is not a required repair.
+- **Historical-folder claims are accurate.** The first P5b folder is refused because its sources differ (and its older assignment reports lack the new fields). P1c still verifies with the expected changed-solver-source warning. Repair text is accurate for the specific original reproductions, but its broader stage/marker assurances are incomplete as detailed above.
+
+### Commands run and results
+
+All commands ran from `/Users/apple/Desktop/DEV/maxwell` unless shown otherwise. Only scratch scripts, reports and evidence copies were authored under `/private/tmp`; the canonical suite could create its usual transient caches. No repository source/evidence edit, commit, install, build, network access, subagent, `tests/rhino/` inspection or roof-geometry read was performed. No planned public solve was rerun. New solves and fault controls used only the unplanned D0 surface. The pinned reference was read only.
+
+Read-only inspection used `pwd`, bounded `rg --files`/`rg -n`, `cat`, `sed -n`, `nl -ba`, `tail`, `ls -l`, `du -sh`, `date -u`, `git status --short/--porcelain=v1`, `git diff --stat`, `git diff --` on the named source/tests, `diff -u` against the first run's archived harnesses, `cmp` for its archived solver, and `shasum -a 256`. The requested policy files, frozen specification/Results/repair text, review-1 verdict, active-handoff record and relevant architecture/task sections were read. Scratch helpers were inspected before reuse; their printed historical commands were not executed as instructions.
+
+The canonical command was read from `.review-test-command` and run unchanged, with output redirected to `/private/tmp/cobra_p5b_impl_review_2_pytest.log`:
+
+```sh
+cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q
+```
+
+Exit 0: **627 passed, 1 warning in 1383.67s (0:23:03)**. Full log: `/private/tmp/cobra_p5b_impl_review_2_pytest.log`. Sandbox sysctl notices were emitted; the suite executed with the absolute environment interpreter. The single warning is a refused write to `/Users/apple/.pytest_cache`, outside the writable workspace.
+
+Other checks used the absolute interpreter below with `PYTHONDONTWRITEBYTECODE=1`:
+
+```sh
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment13_p5b.py --verify Cobra/runs/increment13_p5b_20261031b
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment13_p5b.py --verify Cobra/runs/increment13_p5b_20261031
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python Cobra/scripts/increment10c_p1c.py --verify Cobra/runs/increment10c_p1c_20261028b
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_2_geometry.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_2_part0.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_2_lifecycle.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_2_outer.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_2_attacks.py
+/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python /private/tmp/cobra_p5b_impl_review_2_extra.py
+```
+
+The unmodified `..b` CLI exits 0, `VERIFY PASS`, no flags. The first P5b CLI exits 1 with source-identity and older-assignment-report errors, as expected. P1c exits 0, VERIFY PASS, with only its expected stale-solver-source warning. The geometry helper exits 0; its independent all-gates assertion passes. Logs use the matching `/private/tmp/cobra_p5b_impl_review_2_*.log` names. A separate absolute-Python standard-input calculation checked all final bytes/digests and the complete reported W table; its output is `/private/tmp/cobra_p5b_impl_review_2_bytes.log`.
+
+The Part 0 helper exits 0: its control first passes, all 16 earlier attack forms and seven review-3 forms are rejected, and damaged-digest/missing-final-ledger-entry resumes are refused before a launch sentinel can run. The lifecycle helper exits 0 and records the individual verification outcomes; its normal P5a and P5b baseline controls first pass. Honest P5a faults before/after field start pass with 120 s charged; the integration-start fault passes with 301.14 s and no r01. P5b faults just before/after solve-start logging pass with 120/600 s per case. The earlier pre-output fault fails as documented in finding 5. It also confirms legal `no acceptable step`, `singular step` and deadline `cancelled` records at the last iteration. These direct records test the consistency predicate, not claimed optimization runs. Pending-round attacks use full current-code P5a controls because P5b has no integration rounds. The two pending probes are rejected; the new status variant falsely passes.
+
+Every public attack starts from a full copy of all 20 `..b` cases, leaves the source/configuration/verifier unchanged, refreshes every per-case digest and the full manifest, and calls the unmodified full verifier against the default pinned reference. Summaries are rebuilt when claims change. The original unmodified `..b` first passes. The attack helper exits 0 when collection finishes; its per-attack results below are the actual verification outcomes.
+
+| Full-copy public probe | Full verifier outcome | Seconds |
+|---|---|---:|
+| baseline_error_false_byte_claim | Rejected | 72.09 |
+| baseline_error_invalid_final | Rejected | 86.04 |
+| changed_A0 | Rejected | 119.81 |
+| changed_T | Rejected | 93.68 |
+| changed_assignment | Rejected | 93.68 |
+| changed_n0 | Rejected | 119.81 |
+| contradictory_locked_after_steps | **FALSE PASS**, no errors/flags | 86.25 |
+| converged_but_not_qualifying | Rejected | 87.07 |
+| duplicate_solve_start | Rejected | 86.89 |
+| error_invalid_final | Rejected | 79.15 |
+| false_assignment_report | Rejected | 90.81 |
+| false_byte_match | Rejected | 96.48 |
+| false_changed_ids | Rejected | 86.38 |
+| false_early_cancel | Rejected | 89.45 |
+| false_timeout | Rejected | 90.81 |
+| missing_assignment | Rejected | 86.51 |
+| missing_solver | Rejected | 89.44 |
+| missing_source | Rejected | 87.49 |
+| missing_triangle_rows | Accepted, allowed redundant-file deletion | 89.44 |
+| nan_charged | Rejected | 87.48 |
+| nan_step_times | Rejected | 87.33 |
+| return_codes | Rejected | 86.82 |
+| solver_max_iters | Rejected | 89.44 |
+| substituted_reference_digest | Rejected | 96.48 |
+| wrong_case_identity | Rejected | 86.87 |
+
+The separate extra helper also fully verifies two public copies: `contradictory_locked_after_steps` and `field_error_mismatched_log`. Both falsely pass with no errors or flags, each in 118.14 s. These include the new fallback-log attack in finding 2. There are two distinct false-pass forms on public copies, plus the pending-round status variant on the fresh P5a fault copy. No accepted consistent rewrite is counted as a defect.
+
+The real outer-timeout helper exits 0 after collecting a **failed** verification result: the child was timed out by the unmodified runner at the original budget; its measured 660.018-second stage is rejected. This is finding 4, not a failed numerical solve being relabelled. A separate postprocessing helper, `/private/tmp/cobra_p5b_impl_review_2_postprocess.py`, exits 0 and fully verifies an honest W ERROR after the child returned a good solve; its log is `/private/tmp/cobra_p5b_impl_review_2_postprocess.log`.
+
+Final read-only checks: repository status matches the recorded initial status; all six reviewed source/test/specification hashes are unchanged. The reference manifest remains pinned at `be44abae11044bf15a67341e3c3dae97cb7968931c5a831223ccfd8dec6b0934`. Reviewed specification SHA-256: `6fce8da5ac6ea8684dd271c8325af099cb3a9dc6e0f3bd21b9af8a3b5de29acf`. `/private/tmp/cobra_p5b_impl_review_2_finish.py` checks these assertions and final report structure, then writes only this report. The report has the requested heading, verdict/table/section order, five numbered findings, balanced code fences and no unresolved placeholders.
+
+## 2026-10-31 — Increment 13 / P5b implementation and results review 3
+
+**NOT PASSED**
+
+| Review-2 finding / frozen exit criterion | Verdict | Evidence |
+|---|---|---|
+| 1. Locked-corner stop after accepted steps | Resolved | Full `..c` copy `contradictory_locked_after_steps` is rejected. The check now requires zero iterations, empty steps and times, non-qualification, an actual conflict in the saved start, and an unchanged final. A real solver early-return control passes; separate mutations of these conditions fail. The repair text describes these conditions accurately. |
+| 2. Pre-solve `field` ERROR bypasses the log | Resolved | Full `..c` copy `field_error_mismatched_log` is rejected. Reconciliation now precedes the exception. A matching fallback log cannot hide retained solver output, a child log or result claims. New wrong-code, wrong-charge, duplicate-event and retained-input attacks are rejected. |
+| 3. `INTEGRATION_ERROR` hides a contradictory marker | Original reproduction resolved; new error form incomplete | `integration_error_bad_marker` is rejected on a full copy of a fresh, passing P5a integration-start fault. Both new error forms have passing controls, and most contradictory variants fail. However, the exit-12 form accepts a driver log claiming non-finite functions while the retained functions are complete and finite. Finding 1 below. The repair text also overstates what is refused. |
+| 4. Real 660 s outer timeout fails on observer overhead | Resolved | The real runner expires a sleeping child at the unchanged 660 s budget on both a fresh synthetic control (660.017 s measured) and a full `..c` copy (660.019 s). Both verify, need no child output, charge measured time and report overhead as a flag. |
+| 5. Parent fault before start output fails verification | Resolved | The real `_save_start` fault now verifies with neither start nor chains, a paired fallback log, 120 s charged per case and no retry. This passes both on fresh synthetic controls and after replacing one case in a full `..c` copy. Faults between setup outputs also pass; corrupt retained starts/chains/triangle metadata fail. Attempted solves still require start and chains. |
+| Exit 1. Part 0, inherited attacks, honest faults, charge, no retry | Not met in full | All 23 inherited P5a attacks are rejected on a passing current-code control. The five original review-2 reproductions now behave correctly. The new inconsistent exit-12 record still falsely passes full verification. |
+| Exit 2. Additive solver, ten byte-exact B replays, Jacobian, canonical suite | Met | All ten B finals equal the pinned reference byte for byte. The solver matches all three P5b source archives exactly; its complete change from HEAD is additive and off by default. Independent formula/row checks and central differences pass. 648 passed, 1 warning in 1446.17s (0:24:06). |
+| Exit 3. Report all W outcomes, including losses and four targets | Met | All ten reported statuses, gates, flatness values, flips, stops and iteration counts match `..c`. K_T2 independently passes all 15 gates. One of four targets is met, and the losses of flatness and unknown feasibility of other starts are disclosed. |
+| Exit 4. Independent Class B checkpoint | NOT PASSED | The mixed scientific result is acceptable under the frozen criteria. The remaining defect is in shared evidence checking. Repair round 2 was the last allowed round; the checkpoint returns to the human. |
+
+### Numbered findings
+
+1. **The new exit-12 form accepts a driver failure that contradicts its retained functions.**
+
+   **Location:** `Cobra/scripts/increment12_p5a.py:1079–1083`; driver conditions at `Cobra/scripts/exploratory/p5a/field_to_mesh.cpp:110–112`; repair claim at `Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md:207`.
+
+   **Problem:** The exit-12 branch checks the return code, absence of a completion marker, and agreement between the case reason and driver log. It never reconciles that reason with retained `corners.txt`. The reviewed driver writes its functions before testing `corners.allFinite()`. Its specific `INTEGRATION_ERROR non-finite functions` stop therefore contradicts a saved matrix of complete, finite functions. Agreement between two text records does not resolve that contradiction.
+
+   **Reproduction:** `/private/tmp/cobra_p5b_impl_review_3_driver_lifecycle.py` runs the real P5a parent lifecycle on D0, substituting only its integration child with a controlled child that writes non-finite functions, prints that exact error, and exits 12. The real parent records one integration launch, no retry, an integration `error/rc=12`, no completed round and no marker. Restore the child launcher before checking. Full unmodified verification of `..._driver_lifecycle/control` returns `ok=true, errors=[], flags=[]`.
+
+   Make a full copy at `/private/tmp/cobra_p5b_impl_review_3_driver_lifecycle/finite_functions_nonfinite_driver_error`. Replace only `cases/K_D0/rounds/r00/corners.txt` with the fresh normal control's complete, finite 882-by-6 functions (recomputed fold score 0). Refresh the case ledger digests and full manifest. Leave the case, summary, stages, driver log, sources, settings and verifier unchanged. Full verification still returns **`ok=true, errors=[], flags=[]`**. The independent construction in `..._driver_reason/nonfinite_log_finite_functions` gives the same result.
+
+   This is within the stated consistency-check scope: a retained file contradicts the specific recorded reason. It does not require reproducing the numerical integration or a solver termination, and it is not a consistent rewrite of the folder. P5b has no integration rounds, so this does not invalidate its retained final meshes; it leaves the shared Part 0 gate incomplete.
+
+   **Concrete fix for the human's disposition:** Reconcile each checkable exit-12 reason with the evidence that the driver necessarily retains. In particular, its “non-finite functions” reason cannot certify retained finite functions. Keep the legal controls, including `integrate returned false`, which can leave finite functions without a marker; do not impose a blanket ban on all finite functions under exit 12. Add the one-file control/attack pair and narrow the repair text accordingly. This describes the remaining defect; it does not authorize another repair round.
+
+### Items for the human or the next plan
+
+- Keep this Class B checkpoint stopped and return it to the human. One required consistency defect remains after the two allowed repair rounds. Whether and how to reopen this work is a human decision; no further round is proposed here.
+- Preserve P5a's failed historical checkpoint and all earlier evidence. This review does not pass those old folders.
+- The early stops, the effects of the two W changes separately, MIQ and any roof work belong to separately authorized scope. Do not tune μ, loosen gates or select/retry public cases in response to these results.
+
+### Non-blocking points
+
+- **The byte claim and source claim are true.** All 20 `..c` finals equal both `..b` and the first P5b run byte for byte. All ten B finals equal the pinned P5a finals. The solver SHA-256 is `6f2419475dc3e055cc006bcab1006075b112e70ea3669e706d02ebb019e4ac06` in current code and all three archives. The measured charge is 389.17 s, correctly rounded to 389 s. Three identical computations are not three independent scientific samples.
+- **The numerical Results stay within the evidence.** Independent K_T2 checks give 100 quads, 84 triangles, normalized flatness about 5.87e-15, minimum triangle area 1.51524e-6 m², minimum surface-facing value 3.03048e-6 m², zero counted crossings, sampled coverage 1.0 and gap 38.57665 mm. Departure is 0.0539023489 m against the unchanged 0.0539028880 m limit. The frozen sampling and crossing exclusions still bound this claim. K_T1's 26.18-fold sliver-area growth, 89.43° normal turn and negative surface-facing value also reproduce, as do the less-than-0.0005 m movements and loss of flatness on K_T4/C_T4. W changes locks and triangle rows together; no separate causal effect is established.
+- **The timeout limitation is disclosed.** The checker still refuses a normally returned child whose measured parent time is just above 660 s. That limitation is stated in Repair round 2. The repaired actual outer-expiry path preserves the original child budget and charges the measured overhead; it does not widen the execution budget.
+- **Redundant triangle metadata remains optional.** Removing `triangle_rows.npz` is accepted, while retained altered values are refused; rows are rebuilt from the immutable start. This is not a missing-evidence finding.
+- **Historical-folder claims reproduce.** Current P5b checking refuses `..b` and the first run for changed sources (the first also has old assignment reports). P1c still verifies with its expected changed-solver-source warning. The new exit-12 defect and the overbroad sentence about finite functions are the exceptions to the repair text's checking assurances.
+
+### Commands run and results
+
+Only scratch files and evidence copies were authored under `/private/tmp`; the canonical runner could create its usual transient caches. No repository source/evidence edits, commits, installs, builds, network access or subagents were used. No manual opening of `tests/rhino/` or roof geometry occurred. Public numerical solves were not rerun: the public fault copies retain the other cases and substitute a fault or sleeping child for the one reviewed case. All child substitutions were restored before full verification.
+
+Read-only inspection used `pwd`, bounded `rg --files`/`rg -n`, `cat`, `tail`, `head`, `sed -n`, `nl -ba`, `ls -l`, `git status --short/--porcelain=v1`, `git diff --stat`, `git diff --` on the reviewed files, and `diff -u` against archived scripts. The requested policy/specification/review/handoff files and relevant architecture/task sections were read. The old scratch helpers were read before adapting them. A `ps` status query was denied by the sandbox; it had no effect on the review.
+
+The exact canonical command from `.review-test-command` was run from the repository root:
+
+```sh
+cd Cobra && "$(conda info --base)/envs/facade-copilot/bin/python" -m pytest tests/ -q
+```
+
+Exit 0: **648 passed, 1 warning in 1446.17s (0:24:06)**. Full log: `/private/tmp/cobra_p5b_impl_review_3_pytest.log`. The warning concerns the pytest cache outside the writable workspace. Conda emitted sandbox sysctl notices before pytest; the intended absolute interpreter executed the suite. The verification commands also emitted Matplotlib cache notices.
+
+Other executable checks used `PYTHONDONTWRITEBYTECODE=1` and the absolute interpreter `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`:
+
+| Command after the interpreter | Result |
+|---|---|
+| `Cobra/scripts/increment13_p5b.py --verify Cobra/runs/increment13_p5b_20261031c` | Exit 0, VERIFY PASS, no flags. |
+| `Cobra/scripts/increment13_p5b.py --verify Cobra/runs/increment13_p5b_20261031b` | Exit 1, expected source-identity refusal. |
+| `Cobra/scripts/increment13_p5b.py --verify Cobra/runs/increment13_p5b_20261031` | Exit 1, expected source-identity and old-assignment-report refusals. |
+| `Cobra/scripts/increment10c_p1c.py --verify Cobra/runs/increment10c_p1c_20261028b` | Exit 0, VERIFY PASS, expected stale-solver-source warning. |
+| `/private/tmp/cobra_p5b_impl_review_3_geometry.py` | Exit 0; all-case area formula and unchanged old row/Jacobian blocks checked; independent K_T2 all-gates assertion passes. |
+| `/private/tmp/cobra_p5b_impl_review_3_jacobian.py` | Exit 0; central differences on one triangle per W case; largest error divided by `1 + abs(gradient)` is 2.24e-8, below the review check's 1e-7. No production tolerance changed. |
+| `/private/tmp/cobra_p5b_impl_review_3_part0.py` | Exit 0; passing control; all 16 inherited attacks and seven later attacks refused; damaged-digest and missing-final-ledger-entry resumes refused before a launch sentinel. |
+| `/private/tmp/cobra_p5b_impl_review_3_lifecycle.py` | Exit 0; P5a/P5b controls and honest before/after-start faults pass. All six pending-round attacks fail, including `integration_error_bad_marker`. Legal last-iteration rejection/cancellation records pass. |
+| `/private/tmp/cobra_p5b_impl_review_3_new.py` | Exit 0; 31 recorded checks, including legal exit-12 and invalid-functions forms, partial-output faults and their inconsistent variants. Includes the exit-12 false pass; script completion is not its endorsement. |
+| `/private/tmp/cobra_p5b_impl_review_3_driver_reason.py` | Exit 0; non-finite driver-error control passes; replacing only its functions with finite functions falsely passes. |
+| `/private/tmp/cobra_p5b_impl_review_3_driver_lifecycle.py` | Exit 0; same false pass after the real parent records a controlled failing child; one driver launch, no retry. |
+| `/private/tmp/cobra_p5b_impl_review_3_postprocess.py` | Exit 0; honest parent ERROR after a returned good solve verifies. |
+| `/private/tmp/cobra_p5b_impl_review_3_outer.py` | Exit 0; actual 660 s expiry, 660.017 s measured, no solver/final, full verification passes with one overhead flag. |
+| `/private/tmp/cobra_p5b_impl_review_3_public_faults.py` | Exit 0; all three full-copy public fault controls pass, then actual 660 s expiry measures 660.019 s and verifies with one overhead flag. No public numerical solve is run. |
+| `/private/tmp/cobra_p5b_impl_review_3_attacks.py` | Exit 0 after collecting all 26 results; 25 inconsistent cases rejected, allowed redundant-file deletion accepted. Full table below. |
+
+The log for each command is `/private/tmp/cobra_p5b_impl_review_3_<suffix>.log` (CLI logs use `verify_c`, `verify_b`, `verify_first` and `p1c`). Individual probe JSON and full evidence copies are in the corresponding scratch directories. A separate absolute-Python standard-input calculation compared every final's bytes and digest, archived solver sources, reference manifest and reported charge; its output is `/private/tmp/cobra_p5b_impl_review_3_bytes.log`.
+
+Every public attack below starts from a full copy of all 20 `..c` cases, refreshes both case digests and the full manifest, and uses the unmodified full verifier with the default pinned reference. Summaries are rebuilt when claims change. The unmodified `..c` first passes. Source, plan and verifier remain unchanged except in the explicit missing-source/reference-digest attacks.
+
+| Full-copy public probe | Full verifier outcome | Seconds |
+|---|---|---:|
+| baseline_error_false_byte_claim | Rejected | 87.57 |
+| baseline_error_invalid_final | Rejected | 85.93 |
+| changed_A0 | Rejected | 110.51 |
+| changed_T | Rejected | 96.90 |
+| changed_assignment | Rejected | 96.89 |
+| changed_n0 | Rejected | 110.51 |
+| contradictory_locked_after_steps | Rejected | 85.53 |
+| converged_but_not_qualifying | Rejected | 85.98 |
+| duplicate_solve_start | Rejected | 86.01 |
+| error_invalid_final | Rejected | 78.02 |
+| false_assignment_report | Rejected | 91.92 |
+| false_byte_match | Rejected | 100.27 |
+| false_changed_ids | Rejected | 85.08 |
+| false_early_cancel | Rejected | 88.28 |
+| false_timeout | Rejected | 91.92 |
+| field_error_mismatched_log | Rejected | 85.97 |
+| missing_assignment | Rejected | 85.01 |
+| missing_solver | Rejected | 92.95 |
+| missing_source | Rejected | 86.50 |
+| missing_triangle_rows | Accepted: optional redundant file | 92.94 |
+| nan_charged | Rejected | 86.32 |
+| nan_step_times | Rejected | 86.48 |
+| return_codes | Rejected | 87.03 |
+| solver_max_iters | Rejected | 88.29 |
+| substituted_reference_digest | Rejected | 100.27 |
+| wrong_case_identity | Rejected | 87.10 |
+
+Final integrity check: repository status matches the initial snapshot; all ten snapshotted policy/review/specification/source/test files remain byte-identical. The pinned reference manifest remains `be44abae11044bf15a67341e3c3dae97cb7968931c5a831223ccfd8dec6b0934`. Reviewed specification SHA-256: `34202153a5bd003421692c98e9be9702f4baef6b9716f35518569ae22b5edd63`. The report structure, completed check counts and final integrity assertions are checked by `/private/tmp/cobra_p5b_impl_review_3_finish.py`.

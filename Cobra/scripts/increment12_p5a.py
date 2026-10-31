@@ -33,7 +33,7 @@ import increment10_comparison as cmp  # noqa: E402
 import increment10b_p1b as p1b  # noqa: E402
 from facade_copilot import field_mesh as fm  # noqa: E402
 from facade_copilot import test_surfaces as ts  # noqa: E402
-from facade_copilot.coverage import coverage_refinement, self_intersections  # noqa: E402
+from facade_copilot.coverage import coverage_refinement, fixed_corner_conflicts, self_intersections  # noqa: E402
 from facade_copilot.planarity import planarity_residuals, shape_state  # noqa: E402
 from facade_copilot.planarize.constrained import (ConstrainedConfig, Problem, initial_normals,  # noqa: E402
                                                   solve_constrained)
@@ -354,7 +354,7 @@ def rows_at(case, inp, chains, V):
     Fw = Q[:, ::-1] if flipped else Q
     if flipped:
         N0, _ = initial_normals(V0, Fw, s.project(V0)[1][Fw].mean(axis=1))
-    pb = Problem(V0, Fw, chains, cfg, inp["sliding"], nref=N0.copy())
+    pb = Problem(V0, Fw, chains, cfg, inp["sliding"], nref=N0.copy(), triangle_faces=inp.get("triangle_faces"))
     Nv, _ = initial_normals(V, Fw, N0)
     x = np.concatenate([V.ravel(), Nv.ravel()])
     T, Ns = s.project(V)
@@ -525,6 +525,17 @@ def _round(raw, cdir, r, weights, ratio, st):
     return rdir, p.returncode, None
 
 
+def _function_problem(corners, n):
+    """Why saved corner functions cannot be fold-checked, in the words the case records; None when they can."""
+    try:
+        if len(corners) != n:
+            raise fm.ParamError(f"{len(corners)} rows of functions for {n} triangles")
+        fm.fold_count(corners)
+    except fm.ParamError as e:
+        return str(e)
+    return None
+
+
 def _fault(case, cdir, rec, e):
     """A fault in the parent is a recorded stop. The stage it interrupted is ended here and counts its full slot; the
     rounds already recorded are kept."""
@@ -595,12 +606,10 @@ def _run_stages(case, cdir, plan, rec):
         if not (rdir / "integrated.done").exists():
             return stop("ERROR", f"integration: round {r} driver exit {rc}")
         corners = _txt(rdir / "corners.txt")
-        try:
-            if len(corners) != len(tri.F):
-                raise fm.ParamError(f"{len(corners)} rows of functions for {len(tri.F)} triangles")
-            fc = fm.fold_count(corners)
-        except fm.ParamError as e:
-            return stop("INTEGRATION_ERROR", str(e))
+        problem = _function_problem(corners, len(tri.F))
+        if problem:
+            return stop("INTEGRATION_ERROR", problem)
+        fc = fm.fold_count(corners)
         parts = (rdir / "integrated.done").read_text().split()
         if (int(parts[1]), int(parts[3])) != (len(fc["folded"]), len(fc["zero_area"])):
             return stop("ERROR", f"integration: round {r}: the driver's fold count differs from the harness's")
@@ -878,6 +887,24 @@ _MESH_FILES = ("orig2cut.txt", "exact_orig2cut.txt", "integer_vars.txt", "mesher
 _CLEAN_FILES = ("clean.json", "clean_steps.npz")
 
 
+def _check_solve_time(cid, s, errors, flags=None):
+    """The child's budget and the parent's clock are two things. The parent's timeout fires only once the budget has run
+    out, and its clock then also counts the kill and clean-up. So a solve timed out from outside must have reached the
+    budget and has no ceiling; the extra is reported, and charged as measured. A child that returned did so within it."""
+    sec = s["seconds"]
+    if not sec > 0 or not np.isfinite(sec):
+        errors.append(f"{cid}: solve has an impossible time, {sec} s")
+    elif s["status"] == "timeout" and s.get("rc") is None:
+        if sec < SOLVE_ALLOWANCE_S:
+            errors.append(f"{cid}: the parent timed the solve out at {sec} s, before its {SOLVE_ALLOWANCE_S} s budget ran out")
+        elif flags is not None:
+            flags.append(f"{cid}: solve reached its {SOLVE_ALLOWANCE_S} s budget; the parent's timeout and clean-up took {round(sec - SOLVE_ALLOWANCE_S, 3)} s more")
+    elif sec > SOLVE_ALLOWANCE_S:
+        errors.append(f"{cid}: solve took {sec} s, above what is allowed ({SOLVE_ALLOWANCE_S} s)")
+    elif sec > SLOTS["solve"] and flags is not None:
+        flags.append(f"{cid}: solve took {sec} s, past its {SLOTS['solve']} s slot")
+
+
 def _check_stages(rec, cdir, errors, flags=None):
     """The stage record must be a legal sequence that ends where the status says the case stopped, and it must agree
     with the rounds and with the files kept. flags collects a stage that ran past its slot but within its allowance."""
@@ -911,6 +938,8 @@ def _check_stages(rec, cdir, errors, flags=None):
     if n_int != len(rounds) and not (stops_in_round and n_int == len(rounds) + 1):
         errors.append(f"{cid}: {n_int} integration stages for {len(rounds)} recorded rounds")
     finished = [s for s in rec["stages"] if s["stage"] == "integration" and s["status"] == "ok"]
+    if status == "INTEGRATION_ERROR" and last["status"] == "ok":
+        finished = finished[:-1]                               # its functions could not be checked, so that round has no record
     if [s["seconds"] for s in finished] != [r.get("seconds") for r in rounds[:len(finished)]]:
         errors.append(f"{cid}: the rounds' times differ from their integration stages")
     if status in GEOMETRIC and [n for n in _SEQUENCE if n not in names]:
@@ -930,10 +959,22 @@ def _check_stages(rec, cdir, errors, flags=None):
             errors.append(f"{cid}: {path} is kept but no {stage} stage is recorded")
     if (cdir / "rounds").exists() and any((d / "mesh_faces.txt").exists() for d in (cdir / "rounds").iterdir()) and "mesher" not in names:
         errors.append(f"{cid}: a mesh is kept but no mesher stage is recorded")
-    if status == "TIMEOUT" and why == "solve" and (cdir / "solver.json").exists() and json.loads((cdir / "solver.json").read_text()).get("deadline_hit") is not True:
-        errors.append(f"{cid}: status TIMEOUT (solve), but the solver's record shows no deadline reached")
+    if status == "TIMEOUT" and why == "solve" and (cdir / "solver.json").exists():
+        if last.get("rc") is None:
+            errors.append(f"{cid}: an outer timeout cannot have left a solver record")
+        elif json.loads((cdir / "solver.json").read_text()).get("deadline_hit") is not True:
+            errors.append(f"{cid}: status TIMEOUT (solve), but the solver's record shows no deadline reached")
     for s in rec["stages"]:
-        slot = SOLVE_ALLOWANCE_S if s["stage"] == "solve" else OVERRUN * SLOTS[s["stage"]]
+        rc, end = s.get("rc"), s["status"]
+        fits = dict(ok=rc is None if s["stage"] == "integration" else rc == 0, timeout=rc in (None, 0),
+                    error=rc is None or rc != 0, failed=rc not in (None, 0)).get(end, False)
+        if not fits:
+            errors.append(f"{cid}: {s['stage']} ended '{end}' with return code {rc}")
+    for s in rec["stages"]:
+        if s["stage"] == "solve":
+            _check_solve_time(cid, s, errors, flags)
+            continue
+        slot = OVERRUN * SLOTS[s["stage"]]
         if not s["seconds"] > 0 or not np.isfinite(s["seconds"]):
             errors.append(f"{cid}: {s['stage']} has an impossible time, {s['seconds']} s")
         elif s["seconds"] > slot:
@@ -950,7 +991,9 @@ def _check_stages(rec, cdir, errors, flags=None):
     if "integration" in names:
         needed |= set(_FIELD_FILES)
     if status in GEOMETRIC or (status == "TIMEOUT" and why == "solve"):
-        needed |= {"solver_input.npz", "solver.json"}
+        needed |= {"solver_input.npz"}
+        if status in GEOMETRIC or last.get("rc") is not None:   # a child killed from outside wrote no record
+            needed |= {"solver.json"}
     if status in GEOMETRIC:
         needed |= {"final.txt"}
     if status in GEOMETRIC or (status == "TIMEOUT" and why == "solve") or (status in _STOP_STAGE and _STOP_STAGE[status][0] == "cleanup"):
@@ -1015,12 +1058,48 @@ def _replay_match(off, cdir, rdirs, tmp, rec, errors, cid, historical=False):
         errors.append(f"{cid}: the case record's cycle check differs from the saved one")
 
 
+def _check_pending_marker(cid, pending, rec, stage, n, errors):
+    """A marker in an unfinished round certifies its functions, whatever the status says. An integration error is one of
+    two things: the driver stopped with exit 12 before writing any marker, or the driver finished and its functions could
+    not be fold-checked. Each is checked against what it leaves behind."""
+    marker, status = pending / "integrated.done", rec["status"]
+    if not marker.exists() and status != "INTEGRATION_ERROR":   # a child killed part way may have left half a file; nothing certifies it
+        return
+    corners = _txt(pending / "corners.txt") if (pending / "corners.txt").exists() else None
+    problem = None if corners is None else _function_problem(corners, n)
+    if marker.exists():
+        if corners is None or (problem and status != "INTEGRATION_ERROR"):
+            errors.append(f"{cid}: the unfinished round's marker has no matching functions")
+        elif not problem:
+            fc = fm.fold_count(corners)
+            if marker.read_text().split() != ["folded", str(len(fc["folded"])), "zero_area", str(len(fc["zero_area"]))]:
+                errors.append(f"{cid}: the unfinished round's marker differs from its recomputed fold count")
+    if status != "INTEGRATION_ERROR":
+        return
+    if stage.get("status") == "error":
+        if stage.get("rc") != 12 or marker.exists():
+            errors.append(f"{cid}: INTEGRATION_ERROR from a driver stop needs exit 12 and no marker; found exit {stage.get('rc')}, marker {marker.exists()}")
+        if not (pending / "log.txt").exists() or rec.get("why") != (pending / "log.txt").read_text()[-300:]:
+            errors.append(f"{cid}: the integration error's reason differs from the driver's log")
+    elif not marker.exists() or corners is None or not problem:
+        errors.append(f"{cid}: INTEGRATION_ERROR after integration finished needs a marker and functions that cannot be fold-checked")
+    elif rec.get("why") != problem:
+        errors.append(f"{cid}: the integration error's reason differs from what is wrong with its functions: {problem}")
+
+
 def _check_rounds(case, cdir, rec, tri, errors):
     """Rounds numbered without a gap, unit weights first, every update exact, the first fold-free round kept."""
     cid = case["id"]
     rdirs = sorted((cdir / "rounds").glob("r*")) if (cdir / "rounds").exists() else []
     if [d.name for d in rdirs] != [f"r{i:02d}" for i in range(len(rdirs))]:
         errors.append(f"{cid}: rounds are not numbered without a gap")
+    # a final round that began and failed has a folder but no record; it is checked for what it can hold, not as finished
+    pending = None
+    stages = rec.get("stages") or [{}]
+    begun = stages[-1].get("stage") == "integration" and (stages[-1].get("status") != "ok" or rec["status"] == "INTEGRATION_ERROR")
+    if begun and len(rdirs) == len(rec["rounds"]) + 1 and (rec["status"] in ("ERROR", "FIELD_INDEX_ERROR", "INTEGRATION_ERROR")
+                                                            or (rec["status"] == "TIMEOUT" and rec.get("why") == "integration")):
+        pending, rdirs = rdirs[-1], rdirs[:-1]
     if len(rdirs) != len(rec["rounds"]):
         errors.append(f"{cid}: the record has {len(rec['rounds'])} rounds, the folder {len(rdirs)}")
     if [r.get("round") for r in rec["rounds"]] != list(range(len(rec["rounds"]))):
@@ -1056,6 +1135,9 @@ def _check_rounds(case, cdir, rec, tri, errors):
             errors.append(f"{cid}: round {i}'s functions are shaped {corners.shape}")
             return rdirs
         fc = fm.fold_count(corners)
+        marker = (rdir / "integrated.done").read_text().split() if (rdir / "integrated.done").exists() else []
+        if marker != ["folded", str(len(fc["folded"])), "zero_area", str(len(fc["zero_area"]))]:
+            errors.append(f"{cid}: round {i}'s marker differs from its recomputed fold count")
         if (fc["score"], len(fc["folded"]), len(fc["zero_area"])) != (r["score"], r["folded"], r["zero_area"]) \
                 or fc["folded"].tolist() != r.get("folded_ids") or fc["zero_area"].tolist() != r.get("zero_ids"):
             errors.append(f"{cid}: round {i}'s recorded fold count differs from its saved functions")
@@ -1065,6 +1147,12 @@ def _check_rounds(case, cdir, rec, tri, errors):
             errors.append(f"{cid}: round {i} was fold-free but a later round was run")
         if fc["score"] > 0:
             weights = fm.next_weights(w, tri.F, FE, np.r_[fc["folded"], fc["zero_area"]])
+    if pending is not None:
+        if not (pending / "weights.txt").exists():            # written before the stage starts, so it must be there
+            errors.append(f"{cid}: the unfinished round has no weights")
+        elif not _same(_txt(pending / "weights.txt").ravel(), weights if rec["rounds"] else np.ones(n_edges)):
+            errors.append(f"{cid}: the unfinished round's weights are not the prescribed ones")
+        _check_pending_marker(cid, pending, rec, stages[-1], len(tri.F), errors)
     last = rec["rounds"][-1] if rec["rounds"] else None
     if rec["status"] == "FOLDS" and (not last or last["score"] == 0 or len(rdirs) != fm.ROUNDS + 1):
         errors.append(f"{cid}: status FOLDS does not match its rounds")
@@ -1135,21 +1223,50 @@ def _exactly(a, b):
     return a.dtype.kind == b.dtype.kind and np.array_equal(a, b, equal_nan=a.dtype.kind == "f")
 
 
-def _check_solver(case, cdir, rec, errors):
+def _check_locked_corners(cid, cdir, v, start, errors):
+    """The solver stops at once, before any iteration, exactly when the start has a panel with four locked corners that
+    are not coplanar, and it hands the start back. Both directions can be checked without rerunning anything."""
+    early = v["stop"] == "contradictory locked corners"
+    if early and (v["iterations"] != 0 or v["steps"] or v["step_times"] or v["qualifying"] is not False):
+        errors.append(f"{cid}: stop '{v['stop']}' happens before any iteration, yet the record has {v['iterations']} iterations, "
+                      f"{len(v['steps'])} steps and qualifying {v['qualifying']}")
+    if start is None and (cdir / "solver_input.npz").exists():
+        start = load_input(cdir)[0]
+    if start is None:
+        if early:
+            errors.append(f"{cid}: stop '{v['stop']}' with no start to check it against")
+        return
+    conflicts = fixed_corner_conflicts(start["V"], start["Q"], start["fixed"]) if len(start["fixed"]) else []
+    if bool(conflicts) != early:
+        errors.append(f"{cid}: stop '{v['stop']}', but the start's locked corners conflict in panels {conflicts}")
+    if early and (cdir / "final.txt").exists() and not np.array_equal(_txt(cdir / "final.txt"), start["V"]):
+        errors.append(f"{cid}: stop '{v['stop']}' returns the start, but the final mesh differs from it")
+
+
+def _check_solver(case, cdir, rec, errors, start=None):
     """The solver's record against itself, its settings and the measured stage. These are consistency checks: they do
-    not reproduce a termination claim, which only rerunning the solve could do."""
+    not reproduce a termination claim, which only rerunning the solve could do. start: the solve's input, for callers
+    whose folder does not hold it as solver_input.npz."""
     cid = case["id"]
     v = json.loads((cdir / "solver.json").read_text())
     steps, stamps, stop = v["steps"], v["step_times"], v["stop"]
     cfg = config(case["surface"])
-    if v["termination"] != stop or stop not in ("converged", "no acceptable step", "singular step", "max_iters", "cancelled"):
+    if v["termination"] != stop or stop not in ("converged", "no acceptable step", "singular step", "max_iters", "cancelled", "contradictory locked corners"):
         errors.append(f"{cid}: the solver's stop reason is not one it can give: {stop}, {v['termination']}")
-    if not 0 <= v["iterations"] <= cfg.iters_main + cfg.iters_polish:
+    budget = cfg.iters_main + cfg.iters_polish
+    if not 0 <= v["iterations"] <= budget:
         errors.append(f"{cid}: {v['iterations']} solver iterations is outside its settings")
+    if stop == "max_iters" and v["iterations"] != budget:     # one way: another stop may come on the last iteration
+        errors.append(f"{cid}: stop '{stop}' does not fit {v['iterations']} iterations of a {budget}-iteration budget")
+    if stop == "converged" and v["qualifying"] is not True:   # both of the solver's converged paths need a qualifying iterate
+        errors.append(f"{cid}: stop 'converged' with a non-qualifying record")
+    _check_locked_corners(cid, cdir, v, start, errors)
+    if not all(isinstance(t, (int, float)) and np.isfinite(t) and t >= 0 for t in [v["seconds"], *stamps]):
+        errors.append(f"{cid}: the solver's times are not finite and non-negative")
     if [s.get("step") for s in steps] != list(range(1, len(steps) + 1)):
         errors.append(f"{cid}: the solver's steps are not numbered in order")
     rejected_last = stop in ("no acceptable step", "singular step")      # that attempt counts as an iteration, with no step saved
-    if v["iterations"] != len(steps) + (1 if rejected_last else 0):
+    if stop != "contradictory locked corners" and v["iterations"] != len(steps) + (1 if rejected_last else 0):
         errors.append(f"{cid}: {v['iterations']} iterations do not fit {len(steps)} saved steps and stop '{stop}'")
     if len(stamps) != len(steps) or any(b < a for a, b in zip(stamps, stamps[1:])) or (stamps and (stamps[0] < 0 or stamps[-1] > v["seconds"] + 0.011)):
         errors.append(f"{cid}: the solver's step times are not in order within its {v['seconds']} s")
@@ -1158,6 +1275,9 @@ def _check_solver(case, cdir, rec, errors):
         errors.append(f"{cid}: the solver took {v['seconds']} s, but its stage is recorded at {solve[0]['seconds']} s")
     if (stop == "cancelled") != bool(v.get("deadline_hit")):
         errors.append(f"{cid}: stop '{stop}' does not fit the deadline record {v.get('deadline_hit')}")
+    finite = all(isinstance(t, (int, float)) and np.isfinite(t) for t in stamps)
+    if finite and bool(v.get("deadline_hit")) != bool(stamps and stamps[-1] >= SLOTS["solve"]):    # the callback's own test
+        errors.append(f"{cid}: the deadline record {v.get('deadline_hit')} does not fit its last step time")
 
 
 def _verify_clean(case, cdir, rec, tri, rdir, errors):
@@ -1196,6 +1316,8 @@ def _verify_final(case, cdir, rec, tri, errors):
     if V.shape != inp["V"].shape or not np.isfinite(V).all():
         errors.append(f"{cid}: the final mesh does not match the solver input's vertices")
         return
+    if rec["status"] not in GEOMETRIC and not any(k in rec for k in ("gates", "measures", "coverage", "rows")):
+        return                                                      # kept but never judged, and it claims nothing
     if not _same_tree(rec.get("start"), start_measures(inp)):
         errors.append(f"{cid}: the recorded starting measures differ from the solver input")
     m, g, cov = judge(case, inp, chains, V, tri)
@@ -1211,7 +1333,7 @@ def _verify_final(case, cdir, rec, tri, errors):
         errors.append(f"{cid}: the record says solver-qualifying is {rec.get('solver_qualifying_recheck')}, the geometry says {requal}")
     if not _same_tree(rows, rec.get("rows")):
         errors.append(f"{cid}: the recorded fresh rows differ from the geometry")
-    if label_from(requal, g) != rec["status"]:
+    if rec["status"] in GEOMETRIC and label_from(requal, g) != rec["status"]:
         errors.append(f"{cid}: status {rec['status']} contradicts the geometry ({label_from(requal, g)})")
     solver = json.loads((cdir / "solver.json").read_text())
     if solver.get("deadline_hit") is not False:
@@ -1236,6 +1358,8 @@ def _verify_case(bundle, case, a, errors, flags, historical):
         errors.append(f"{cid}: the ledger says {a['status']}, the case says {rec['status']}")
     if rec["status"] not in STATUSES:
         errors.append(f"{cid}: unknown status {rec['status']}")
+    if any(rec.get(k) != case[k] for k in ("id", "field", "surface")):
+        errors.append(f"{cid}: the case record names a different case")
     now = {str(f.relative_to(cdir)): pf.sha256(f) for f in cdir.rglob("*") if f.is_file()}
     if now != a.get("files"):
         errors.append(f"{cid}: its files no longer match the ledger")
@@ -1277,8 +1401,8 @@ def _verify_case(bundle, case, a, errors, flags, historical):
         return
     if (cdir / "clean.json").exists():
         _verify_clean(case, cdir, rec, tri, rdirs[rec["kept_round"]], errors)
-    if rec["status"] in GEOMETRIC and (cdir / "final.txt").exists():
-        _verify_final(case, cdir, rec, tri, errors)
+    if (cdir / "final.txt").exists() and (cdir / "solver_input.npz").exists():
+        _verify_final(case, cdir, rec, tri, errors)                 # whatever the status says
 
 
 def verify(bundle: Path, historical=False) -> dict:

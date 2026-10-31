@@ -1,4 +1,4 @@
-# Cobra — start here (handoff, 2026-10-24)
+# Cobra — start here (handoff, reading order updated 2026-10-31)
 
 Read this page first in a new session. It links to the canonical documents
 rather than repeating them, and it records the only copies of evidence that
@@ -6,18 +6,16 @@ used to live in a temporary scratchpad.
 
 ## 1. Read in this order (about 15 minutes)
 
-1. **This page.**
-2. [`../.agents/maxwell-cai-handoff.md`](../.agents/maxwell-cai-handoff.md) —
-   the current section only. It describes the active task.
-3. [`TASKS.md`](TASKS.md) — the active queue, which is the source of truth for
-   order.
-4. [`INCREMENT_09_CONSTRAINT_PREFLIGHT.md`](INCREMENT_09_CONSTRAINT_PREFLIGHT.md)
-   — the next task (P0, Class B). It is specified but not executed.
-5. [`ROADMAP.md`](ROADMAP.md) — "Current strategy" only.
-6. [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — the strategy evidence audit.
-7. If you need the history: `REVIEW_INCREMENT_07.md` (Codex, qualified PASS),
-   `REVIEW_INCREMENT_07_SUBAGENTS.md` (Claude findings), and
-   `INCREMENT_08_BOUNDARY_2X2.md`.
+1. **This page**, mainly the "Next" row of the table in section 2.
+2. [`../.agents/RUN_PLAN.md`](../.agents/RUN_PLAN.md) — the status table. It is
+   the source of truth for order, and it wins over `TASKS.md` and over
+   `../.agents/maxwell-cai-handoff.md`, which last changed on 2026-10-24.
+3. [`INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md`](INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md)
+   — "Results" and "Final status": the latest finished work and the known gap.
+4. [`ROADMAP.md`](ROADMAP.md) — "Current strategy" only.
+5. [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — the strategy evidence audit.
+6. If you need the history: the earlier `INCREMENT_*.md` files. Review verdicts
+   are in `../.agents/review-log.md`; it is over 600 KB, so read only the end.
 
 ## 2. Where the project stands
 
@@ -33,7 +31,7 @@ used to live in a temporary scratchpad.
 | Increment 10 (P1) | Codex: PASS after two repair rounds (2026-10-25). `planarize/constrained.py` keeps every rule to the end; fixtures pass; on the roof patch with the outline held it gave the first result to pass every original gate, but it covered only 56% of the intended area (it slid). Evidence: `runs/increment10_comparison_20261025a`. |
 | Increment 10b (P1b) | Codex: PASS after two repair rounds (2026-10-25). Holding every side on its own curve keeps the roof patch in place (100% covered), but no case passes: solves stop with panels about 2e-2 from flat and the sides 40–105 mm off their curves. The blocking rule alone reproduced P1 on the plain patch and did not fix the remeshes. Finding: rows just below their bound creep towards the slack edge and force ever-shorter steps. Evidence: `runs/increment10b_p1b_20261025a` (inputs attached after the run, hash-matched to P0's copies). |
 | Increment 10c (P1c) | **PASSED** independent Codex review (2026-10-29, review 2 after one repair round). Spec frozen after 3 Codex readiness reviews; run 2026-10-28. All 10 known-answer cases (5 public surfaces, 2% disturbed start, blocking off/on) solved and pass every gate; a wrongly oriented grid stalls at 1.5–2.5e-2, like the roof. Three turned-grid cases were infeasible by construction (disclosed plan flaw). Evidence: `runs/increment10c_p1c_20261028b` (repair round 1; `..a` superseded, byte-identical finals). |
-| Next | P5a ([INCREMENT_12_P5A_FIELD_TO_MESH.md](INCREMENT_12_P5A_FIELD_TO_MESH.md), draft 6, FROZEN; STOPPED 2026-10-31 under the user's final-round rule: implementation review 3 REPAIR REQUIRED, checkpoint not passed, not committed. Evidence `runs/increment12_p5a_20261030c`: exit criterion 1 met, no case SOLVED, roof still folds. Numbers confirmed; the verifier still has false passes. Next: P5b, [INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md](INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md), draft 2, in readiness review 2), moved ahead of P2 by the user on 2026-10-28: conjugate field → fold-free integration → quad mesh → P1 solver. Evaluation notes in `../.agents/RUN_PLAN.md`. |
+| Next | P5a ([INCREMENT_12_P5A_FIELD_TO_MESH.md](INCREMENT_12_P5A_FIELD_TO_MESH.md), draft 6, FROZEN; STOPPED 2026-10-31 under the user's final-round rule: implementation review 3 REPAIR REQUIRED, checkpoint not passed, committed as a record (`78b8fd3`). Evidence `runs/increment12_p5a_20261030c`: exit criterion 1 met, no case SOLVED, roof still folds. Numbers confirmed; the verifier still has false passes. Next: P5b, [INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md](INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md), draft 2, FROZEN; STOPPED 2026-10-31, checkpoint NOT PASSED after the last allowed repair round: one false pass left in a check shared with P5a, which P5b's cases never reach; closed by the user on 2026-10-31 and committed as not passed, with the false pass kept as a known gap. Evidence `runs/increment13_p5b_20261031c`: baseline byte-identical, one control SOLVED (K_T2)), moved ahead of P2 by the user on 2026-10-28: conjugate field → fold-free integration → quad mesh → P1 solver. Next is P5c (Increment 14, not yet written): its first step fixes the known gap, then it tries another fold-free route on the roof. Evaluation notes in `../.agents/RUN_PLAN.md`. |
 | Product direction | A constraint-first panelisation explorer, with a web tool, a dockable Rhino panel and Grasshopper components sharing one core. Details are in the ROADMAP. |
 
 ## 3. Seven lessons that decide success

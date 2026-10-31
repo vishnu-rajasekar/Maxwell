@@ -41,6 +41,7 @@ from ..planarity import planarity_residuals
 
 MARGIN = 1e-5          # relative inset of every length/ratio/departure limit inside its official value
 ANGLE_MARGIN = 1e-3    # degrees, for corner-angle and turning limits
+TRIANGLE_RATIO = 0.1   # P5b: along its starting normal, a triangle may not shrink below this share of its starting area
 # both exceed what the 1e-6 acceptance slack on a scaled limit row can lose (about 1e-6 relative,
 # or 1e-6 / sin(angle) radians), so a limit the solver holds also passes the independent check
 
@@ -104,8 +105,12 @@ class Problem:
     """Rows and Jacobians for one solve; separate so tests can check every
     Jacobian against finite differences."""
 
-    def __init__(self, V0, F, polylines, cfg: ConstrainedConfig, outline_ids=None, nref=None):
+    def __init__(self, V0, F, polylines, cfg: ConstrainedConfig, outline_ids=None, nref=None, triangle_faces=None):
         self.cfg = cfg
+        self.triangles = None
+        if triangle_faces is not None:
+            self.triangles = np.asarray(triangle_faces, np.intp).reshape(-1, 3)
+            self.tri_n0, self.tri_a0 = triangle_reference(V0, self.triangles)
         self.F = F = np.asarray(F, np.intp)
         self.nV, self.nF = len(V0), len(F)
         self.iN = 3 * self.nV
@@ -313,6 +318,14 @@ class Problem:
                 dcb = a / lab[:, None] - c[:, None] * b / np.maximum(lb ** 2, 1e-300)[:, None]
                 # a = P(v1 - v0), b = P(v2 - v1); dc/da, dc/db already lie in the tangent plane
                 add(c - self.cturn, [tri[:, 0], tri[:, 1], tri[:, 2]], [-dca, dca - dcb, dcb])
+        if self.triangles is not None and len(self.triangles):
+            # ((b - a) x (c - a)) . n0 / (2 A0) - ratio >= 0, with n0 and A0 fixed at the start
+            ta, tb, tc = self.triangles.T
+            e, f = V[tb] - V[ta], V[tc] - V[ta]
+            s = (2.0 * self.tri_a0)[:, None]
+            n0 = self.tri_n0
+            add(np.einsum("ij,ij->i", np.cross(e, f), n0) / s[:, 0] - TRIANGLE_RATIO, [ta, tb, tc],
+                [np.cross(V[tb] - V[tc], n0) / s, np.cross(f, n0) / s, np.cross(n0, e) / s])
         return self._sp(R, Cc, Vv, (r0[0], self.nX)), np.concatenate(g)
 
     def soft(self, x, Ns, T, act, w_scale):
@@ -400,11 +413,24 @@ def damped_least_squares(M, r, eps):
     return spla.spsolve(K, np.r_[r, np.zeros(n)])[m:]
 
 
+def triangle_reference(V0, T):
+    """Each triangle's unit normal and area at the start, which its limit row keeps fixed (P5b). A zero or non-finite
+    area cannot give a row."""
+    p = np.asarray(V0, float)[np.asarray(T, np.intp)]
+    c = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    area = 0.5 * np.linalg.norm(c, axis=1)
+    if len(area) and not (np.isfinite(area).all() and (area > 0).all()):
+        raise ValueError("a triangle with zero or non-finite starting area has no limit row")
+    return c / np.maximum(2.0 * area, 1e-300)[:, None], area
+
+
 def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConfig = None,
                       outline_ids=None, outline_project=None, fixed_ids=None,
                       progress: Optional[Callable] = None,
-                      accept: Optional[Callable] = None) -> ConstrainedResult:
-    """accept(V) -> bool: the caller's final-only gates (aspect, fairness,
+                      accept: Optional[Callable] = None, triangle_faces=None) -> ConstrainedResult:
+    """triangle_faces: (P5b) triangles sharing the mesh's vertices, each given one limit row so it cannot flip relative to
+    its starting normal; None adds nothing and leaves every step as it was.
+    accept(V) -> bool: the caller's final-only gates (aspect, fairness,
     coverage, ...); an iterate qualifies only if it also passes them.
     surface_project(P) -> (T, Ns) or (T, Ns, active): nearest reference
     points and unit normals; `active` False switches off the departure rows
@@ -431,7 +457,7 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
         oi = np.asarray(outline_ids, np.intp)
         dropped = sorted(set(oi.tolist()) & set(fixed_ids.tolist()))
         outline_ids = np.array([i for i in oi if i not in set(dropped)], np.intp)
-    pb = Problem(V0, F, polylines, cfg, outline_ids, nref=N0.copy())
+    pb = Problem(V0, F, polylines, cfg, outline_ids, nref=N0.copy(), triangle_faces=triangle_faces)
     parts = [V0.ravel(), N0.ravel()]
     if cfg.circularity:
         parts.append(initial_centres(V0, F, N0).ravel())

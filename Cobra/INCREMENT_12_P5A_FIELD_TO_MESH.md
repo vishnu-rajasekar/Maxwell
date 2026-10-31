@@ -741,7 +741,8 @@ all of this checks what the harness wrote, and it is no protection against a who
 ## Final status (2026-10-31): stopped, checkpoint not passed
 
 Codex implementation review 3 (verbatim in `.agents/review-log.md`): **REPAIR REQUIRED.** Under the user's
-rule for the final round, P5a stops here with no further repair. Nothing has been committed for P5a.
+rule for the final round, P5a stops here with no further repair. The user then asked for it to be
+committed, as a record of a stopped experiment (`78b8fd3`, 2026-10-31); that does not pass the checkpoint.
 
 The review confirmed the numbers: exit criteria 1–4 are met on the retained `..c` computation, the Results
 table agrees with the re-judged geometry, the ear rule holds, and all `..c` solver inputs and finals are

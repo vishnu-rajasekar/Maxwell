@@ -109,9 +109,9 @@ boundary; that is expected. In P5a, keep these drivers in the repo
 | P1 | Solver that keeps every rule to the end and recovers from blocked steps | **Codex PASS** after 2 repair rounds (2026-10-25) |
 | P1b | Hold every side of a patch in place; blocking-limit rule (gradual tightening deferred to P5) | **Codex PASS** after 2 repair rounds (2026-10-25); no roof case passes (negative result, disclosed) |
 | P1c | Public test surfaces with known flat-quad answers (translation dome and saddle, sphere, cylinder, torus, tight freeform) | **PASSED** (Codex implementation review 2, 2026-10-29). Spec frozen (draft 4); evidence `Cobra/runs/increment10c_p1c_20261028b`; 12 of 24 cases solved, every verified feasible case solved |
-| P5a | Conjugate field to quad mesh on the roof (moved forward, user 2026-10-28); libigl/Directional evaluation | spec FROZEN (draft 6, Amendments 1–2 accepted); first run 2026-10-30 failed exit criterion 1 through a clean-up defect; repair round 1 reran public (`..b`): criterion 1 met, no case SOLVED (flat quads, flipped triangles), roof still folds. Codex implementation review 2: REPAIR REQUIRED (6 findings). User approved one final repair round and, after this checkpoint, a new reviewed field-to-mesh plan (triangles valid during the solve; a different fold-free route on the roof). Repair round 2 done, evidence `Cobra/runs/increment12_p5a_20261030c`. **Codex implementation review 3 (final): REPAIR REQUIRED. STOPPED 2026-10-31 under the user's final-round rule.** Checkpoint not passed, not committed; the numbers were confirmed, the verifier still has false passes. Evidence and code stay uncommitted until the user decides |
-| P5b | Keep the whole mesh valid during the solve (user's choice 2026-10-30, "continue" 2026-10-31; P5a's failed checkpoint stands) | spec draft 2 (`Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md`), in Codex readiness review 2 |
-| P5c | Another fold-free route on the roof (libigl MIQ, evaluation only; split out of P5b) | Increment 14, to be written after reading the source; needs a staged download |
+| P5a | Conjugate field to quad mesh on the roof (moved forward, user 2026-10-28); libigl/Directional evaluation | spec FROZEN (draft 6, Amendments 1–2 accepted); first run 2026-10-30 failed exit criterion 1 through a clean-up defect; repair round 1 reran public (`..b`): criterion 1 met, no case SOLVED (flat quads, flipped triangles), roof still folds. Codex implementation review 2: REPAIR REQUIRED (6 findings). User approved one final repair round and, after this checkpoint, a new reviewed field-to-mesh plan (triangles valid during the solve; a different fold-free route on the roof). Repair round 2 done, evidence `Cobra/runs/increment12_p5a_20261030c`. **Codex implementation review 3 (final): REPAIR REQUIRED. STOPPED 2026-10-31 under the user's final-round rule.** Checkpoint not passed; committed as a record at the user's request (`78b8fd3`). The numbers were confirmed, the verifier still has false passes |
+| P5b | Keep the whole mesh valid during the solve (user's choice 2026-10-30, "continue" 2026-10-31; P5a's failed checkpoint stands) | spec FROZEN (draft 2, `Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md`; Codex readiness review 2 READY, 2026-10-31); STOPPED 2026-10-31, checkpoint NOT PASSED: Codex implementation review 3 found one false pass left in a check shared with P5a (exit 12 reason against kept functions), after the last allowed repair round. **The user closed it on 2026-10-31: committed as not passed, the false pass stays as a known gap, and fixing it is the required first step of P5c.** Evidence `Cobra/runs/increment13_p5b_20261031c`: exit criteria 2 and 3 met, baseline byte-identical, W_K_T2 SOLVED, no flips, K_T4/C_T4 worse |
+| P5c | Another fold-free route on the roof (libigl MIQ, evaluation only; split out of P5b) | **Next.** Increment 14, to be written after reading the source; needs a staged download. Its first step fixes the exit 12 false pass left by P5b |
 | P2 | Change the surface slightly, grid fixed; nearest friendly surface | draft spec INCREMENT_11; scratch prototype: bump fixture passes with the grid held; route 2 moves this roof 2.3–3.6 m (not useful here) |
 | P3 | Shared pilot: browser, Rhino panel, Grasshopper on one engine | — |
 | P3b | Cold-bent glass mode (screening) | — |
@@ -165,12 +165,15 @@ boundary; that is expected. In P5a, keep these drivers in the repo
 Made on `cobra-into-maxwell` on 2026-10-30, after the user allowed commits; never pushed.
 
 1. **P0, P1 and P1b** (`7fd5e1a`): code, tests and specs.
-2. **P1c**: code, tests and spec, the P5a spec (frozen), and the shared records
-   (`.agents/RUN_PLAN.md`, `.agents/review-log.md`, `Cobra/HANDOFF.md`), which
-   describe the work through P1c. The first plan listed those records in both
-   commits; they can only land once.
+2. **P1c** (`25ac3f8`): code, tests and spec, the P5a spec (frozen), and the shared
+   records (`.agents/RUN_PLAN.md`, `.agents/review-log.md`, `Cobra/HANDOFF.md`),
+   which describe the work through P1c. The first plan listed those records in
+   both commits; they can only land once.
+3. **P5a, checkpoint not passed** (`78b8fd3`): committed as a record at the user's
+   request, 2026-10-31.
+4. **P5b, checkpoint not passed**: committed as a record at the user's request,
+   2026-10-31, with the known gap written down in the increment's "Final status".
 
 Not staged: `.claude/settings.json`, `Mappers/`, `reports/`, `research_notes/`,
 `.codex/` (not part of this work); `runs/` and `tests/rhino/*.3dm` are ignored.
-The P5a drivers go in with P5a's own commit.
 

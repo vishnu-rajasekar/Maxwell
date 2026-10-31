@@ -1,6 +1,14 @@
 # maxwell-cai handoff
 
-## Current — Repair D3 + D4: CODEX PASS — 2026-10-24
+## Current — P5c (Increment 14) is next; no repair is open here — 2026-10-31
+
+This file is not kept up to date milestone by milestone. `.agents/RUN_PLAN.md`
+holds the current status and order, and wins over everything below. P5a and P5b
+stopped without passing and were committed as records at the user's request. The
+one open repair is the exit 12 false pass, and it is the first step of P5c. Every
+"Current" heading below is an older record, not an active request.
+
+## Repair D3 + D4: CODEX PASS — 2026-10-24
 
 All 12 criteria in `Cobra/REPAIR_D3_D4.md` pass after two bounded repair
 rounds (criterion 9: best-partial viewer label; untruncated `.3dm` layer

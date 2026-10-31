@@ -713,3 +713,323 @@ def test_a_stage_past_its_slot_within_its_allowance_is_flagged(tmp_path):
     p5a._check_stages(rec, tmp_path, errors, flags)
     assert any("past its 300.0 s slot" in f for f in flags)
     assert not any("above what is allowed" in e for e in errors)
+
+
+# --- what implementation review 3 found --------------------------------------------------------------
+
+@needs_drivers
+def test_a_max_iters_stop_before_the_budget_is_refused(copy):
+    _edit_json(copy / CASE / "solver.json", lambda d: d.update(stop="max_iters", termination="max_iters"))
+    _edit_json(copy / CASE / "case.json", lambda d: d["solver"].update(stop="max_iters"))
+    _rebuild_results(copy)
+    ok, e, _ = _errors(copy)
+    assert not ok and "does not fit" in e
+
+
+@needs_drivers
+def test_nan_step_times_are_refused(copy):
+    _edit_json(copy / CASE / "solver.json", lambda d: d.update(step_times=[float("nan")] * len(d["step_times"])))
+    ok, e, _ = _errors(copy)
+    assert not ok and "not finite and non-negative" in e
+
+
+@needs_drivers
+def test_an_error_label_cannot_hide_an_invalid_final_mesh(copy):
+    _edit_json(copy / CASE / "case.json", lambda d: d.update(status="ERROR", why="solve: controlled fault"))
+    _edit_json(copy / "attempts.json", lambda d: d["K_D0"].update(status="ERROR"))
+    (copy / CASE / "final.txt").write_text("0 0 0\n")
+    _rebuild_results(copy)
+    ok, e, _ = _errors(copy)
+    assert not ok and "final mesh does not match" in e
+
+
+@needs_drivers
+def test_an_error_label_cannot_hide_changed_judged_claims(copy):
+    _edit_json(copy / CASE / "case.json", lambda d: (d.update(status="ERROR", why="solve: controlled fault"), d["gates"].update(flatness=not d["gates"]["flatness"])))
+    _edit_json(copy / "attempts.json", lambda d: d["K_D0"].update(status="ERROR"))
+    _rebuild_results(copy)
+    ok, e, _ = _errors(copy)
+    assert not ok and "gates differ from the geometry" in e
+
+
+def _rc_edit(b, stage, rc):
+    def on_case(d):
+        next(s for s in d["stages"] if s["stage"] == stage)["rc"] = rc
+    _edit_json(b / CASE / "case.json", on_case)
+    path = b / CASE / "stages.jsonl"
+    events = [json.loads(l) for l in path.read_text().splitlines()]
+    next(e for e in events if e["event"] == "end" and e["stage"] == stage)["rc"] = rc
+    path.write_text("".join(json.dumps(e) + "\n" for e in events))
+
+
+@needs_drivers
+@pytest.mark.parametrize("stage,rc", [("field", 10), ("mesher", 13), ("integration", 3), ("cleanup", 1), ("solve", 1)])
+def test_return_codes_that_contradict_a_good_stage_are_refused(copy, stage, rc):
+    _rc_edit(copy, stage, rc)
+    ok, e, _ = _errors(copy)
+    assert not ok and "ended 'ok' with return code" in e
+
+
+@needs_drivers
+def test_a_round_marker_that_contradicts_the_functions_is_refused(copy):
+    (copy / CASE / "rounds/r00/integrated.done").write_text("folded 500 zero_area 600\n")
+    ok, e, _ = _errors(copy)
+    assert not ok and "marker differs from its recomputed fold count" in e
+
+
+@needs_drivers
+def test_a_real_parent_fault_after_integration_starts_verifies_as_an_honest_stop(tmp_path, monkeypatch):
+    b = tmp_path / "b"
+    begin = p5a.Stages.begin
+    def fail_at_integration(self, name):
+        begin(self, name)
+        if name == "integration":
+            raise RuntimeError("controlled fault")
+    monkeypatch.setattr(p5a.Stages, "begin", fail_at_integration)
+    s = p5a.create(b, plan="synthetic")
+    assert s["cases"][0]["status"] == "ERROR" and s["cases"][0]["why"].startswith("integration")
+    monkeypatch.setattr(p5a.Stages, "begin", begin)
+    r = p5a.verify(b)
+    assert r["ok"], r["errors"]
+    rec = json.loads((b / CASE / "case.json").read_text())
+    assert p5a._charged(b / CASE, rec) >= p5a.SLOTS["integration"]
+    assert (b / CASE / "rounds/r00/weights.txt").exists() and not (b / CASE / "rounds/r01").exists()    # no retry
+    _rewrite_txt(b / CASE / "rounds/r00/weights.txt", lambda a: a * 3.0)
+    ok, e, _ = _errors(b)
+    assert not ok and "unfinished round's weights" in e
+
+
+# --- what P5b's implementation review 1 found in the shared checks -------------------------------------
+
+@needs_drivers
+def test_converged_without_a_qualifying_iterate_is_refused(copy):
+    _edit_json(copy / CASE / "solver.json", lambda d: d.update(qualifying=False))
+    _edit_json(copy / CASE / "case.json", lambda d: d["solver"].update(qualifying=False))
+    _rebuild_results(copy)
+    ok, e, _ = _errors(copy)
+    assert not ok and "non-qualifying record" in e
+
+
+@needs_drivers
+def test_a_cancelled_stop_long_before_the_deadline_is_refused(copy):
+    _edit_json(copy / CASE / "solver.json", lambda d: d.update(stop="cancelled", termination="cancelled", deadline_hit=True))
+    _edit_json(copy / CASE / "case.json", lambda d: d["solver"].update(stop="cancelled"))
+    _rebuild_results(copy)
+    ok, e, _ = _errors(copy)
+    assert not ok and "does not fit its last step time" in e
+
+
+def _solver_errors(tmp_path, **v):
+    (tmp_path / "solver.json").write_text(json.dumps(v))
+    errors = []
+    p5a._check_solver(dict(id="K_D0", surface="D0"), tmp_path, dict(stages=[]), errors)
+    return errors
+
+
+@pytest.mark.parametrize("stop", ["no acceptable step", "singular step"])
+def test_a_rejected_step_on_the_very_last_iteration_is_legal(tmp_path, stop):
+    budget = p5a.config("D0").iters_main + p5a.config("D0").iters_polish
+    n = budget - 1
+    errors = _solver_errors(tmp_path, stop=stop, termination=stop, iterations=budget, qualifying=False, seconds=1.0, deadline_hit=False,
+                            step_times=[0.001 * i for i in range(n)], steps=[dict(step=i + 1) for i in range(n)])
+    assert errors == []
+
+
+@needs_drivers
+def test_a_parent_fault_folder_with_a_contradictory_marker_or_no_weights_is_refused(tmp_path, monkeypatch, bundle):
+    b = tmp_path / "b"
+    begin = p5a.Stages.begin
+    def fail_at_integration(self, name):
+        begin(self, name)
+        if name == "integration":
+            raise RuntimeError("controlled fault")
+    monkeypatch.setattr(p5a.Stages, "begin", fail_at_integration)
+    p5a.create(b, plan="synthetic")
+    monkeypatch.setattr(p5a.Stages, "begin", begin)
+    assert p5a.verify(b)["ok"]
+    good = bundle / CASE / "rounds/r00/corners.txt"
+    r00 = b / CASE / "rounds/r00"
+    shutil.copyfile(good, r00 / "corners.txt")
+    (r00 / "integrated.done").write_text("folded 500 zero_area 600\n")
+    ok, e, _ = _errors(b)
+    assert not ok and "unfinished round's marker differs" in e
+    (r00 / "corners.txt").unlink()
+    (r00 / "integrated.done").unlink()
+    (r00 / "weights.txt").unlink()
+    ok, e, _ = _errors(b)
+    assert not ok and "unfinished round has no weights" in e
+
+
+@needs_drivers
+def test_a_case_record_that_names_another_case_is_refused(copy):
+    _edit_json(copy / CASE / "case.json", lambda d: d.update(surface="T1"))
+    _rebuild_results(copy)
+    ok, e, _ = _errors(copy)
+    assert not ok and "names a different case" in e
+
+
+# --- what P5b's implementation review 2 found in the shared checks -------------------------------------
+
+@needs_drivers
+def test_a_locked_corner_stop_with_a_solve_history_is_refused(copy):
+    _edit_json(copy / CASE / "solver.json", lambda d: d.update(stop="contradictory locked corners", termination="contradictory locked corners"))
+    _edit_json(copy / CASE / "case.json", lambda d: d["solver"].update(stop="contradictory locked corners"))
+    _rebuild_results(copy)
+    ok, e, _ = _errors(copy)
+    assert not ok and "happens before any iteration" in e and "locked corners conflict" in e
+
+
+LOCKED = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0.5], [0, 1, 0]], float)
+
+
+def _locked_start():
+    return dict(V=LOCKED, Q=np.array([[0, 1, 2, 3]]), fixed=np.arange(4))
+
+
+def _early_return_record():
+    """What the real solver and the real record builder give for four locked corners that are not coplanar."""
+    res = p5a.solve_constrained(LOCKED, np.array([[0, 1, 2, 3]]), [], None, p5a.config("D0"), fixed_ids=np.arange(4))
+    assert res.stop_reason == "contradictory locked corners"
+    return res, dict(p5a.p1b._solver_record(res, 0.01, []), deadline_hit=False)
+
+
+def test_the_real_locked_corner_early_return_is_legal(tmp_path):
+    res, v = _early_return_record()
+    (tmp_path / "solver.json").write_text(json.dumps(p5a.pf.jsonable(v)))
+    np.savetxt(tmp_path / "final.txt", res.V, fmt="%.17g")
+    errors = []
+    p5a._check_solver(dict(id="X", surface="D0"), tmp_path, dict(stages=[]), errors, start=_locked_start())
+    assert errors == []
+
+
+def test_a_locked_corner_stop_without_a_conflict_or_with_a_moved_mesh_is_refused(tmp_path):
+    res, v = _early_return_record()
+    (tmp_path / "solver.json").write_text(json.dumps(p5a.pf.jsonable(v)))
+    np.savetxt(tmp_path / "final.txt", res.V + 0.1, fmt="%.17g")
+    errors = []
+    p5a._check_solver(dict(id="X", surface="D0"), tmp_path, dict(stages=[]), errors, start=_locked_start())
+    assert any("final mesh differs" in e for e in errors)
+    errors = []
+    p5a._check_solver(dict(id="X", surface="D0"), tmp_path, dict(stages=[]), errors, start=dict(_locked_start(), fixed=np.arange(3)))
+    assert any("locked corners conflict" in e for e in errors)
+
+
+def test_a_conflict_in_the_start_with_any_other_stop_is_refused(tmp_path):
+    (tmp_path / "solver.json").write_text(json.dumps(dict(stop="max_iters", termination="max_iters", iterations=0, qualifying=False, seconds=1.0,
+                                                          deadline_hit=False, step_times=[], steps=[])))
+    errors = []
+    p5a._check_solver(dict(id="X", surface="D0"), tmp_path, dict(stages=[]), errors, start=_locked_start())
+    assert any("locked corners conflict" in e for e in errors)
+
+
+def _fault_folder(tmp_path, monkeypatch):
+    """A real parent fault just after integration starts: round 0 holds its weights and nothing else."""
+    b = tmp_path / "b"
+    begin = p5a.Stages.begin
+    def fail_at_integration(self, name):
+        begin(self, name)
+        if name == "integration":
+            raise RuntimeError("controlled fault")
+    monkeypatch.setattr(p5a.Stages, "begin", fail_at_integration)
+    p5a.create(b, plan="synthetic")
+    monkeypatch.setattr(p5a.Stages, "begin", begin)
+    assert p5a.verify(b)["ok"]
+    return b
+
+
+def _relabel(b, why, stage_status, rc):
+    """Rewrite the fault's last stage and status as an integration error, in the case record, the log and the ledger."""
+    def on_case(d):
+        d.update(status="INTEGRATION_ERROR", why=why)
+        d["stages"][-1].update(status=stage_status, rc=rc)
+    _edit_json(b / CASE / "case.json", on_case)
+    path = b / CASE / "stages.jsonl"
+    events = [json.loads(l) for l in path.read_text().splitlines()]
+    events[-1].update(status=stage_status, rc=rc)
+    path.write_text("".join(json.dumps(e) + "\n" for e in events))
+    _edit_json(b / "attempts.json", lambda d: d[CASE.split("/")[-1]].update(status="INTEGRATION_ERROR"))
+    _rebuild_results(b)
+
+
+@needs_drivers
+def test_the_integration_error_label_cannot_hide_a_contradictory_marker(tmp_path, monkeypatch, bundle):
+    b = _fault_folder(tmp_path, monkeypatch)
+    r00 = b / CASE / "rounds/r00"
+    shutil.copyfile(bundle / CASE / "rounds/r00/corners.txt", r00 / "corners.txt")
+    (r00 / "integrated.done").write_text("folded 500 zero_area 600\n")
+    _relabel(b, "anything", "error", None)
+    ok, e, _ = _errors(b)
+    assert not ok and "unfinished round's marker differs" in e and "needs exit 12 and no marker" in e
+
+
+@needs_drivers
+def test_an_integration_error_with_good_functions_and_a_true_marker_is_refused(tmp_path, monkeypatch, bundle):
+    b = _fault_folder(tmp_path, monkeypatch)
+    r00 = b / CASE / "rounds/r00"
+    shutil.copyfile(bundle / CASE / "rounds/r00/corners.txt", r00 / "corners.txt")
+    shutil.copyfile(bundle / CASE / "rounds/r00/integrated.done", r00 / "integrated.done")
+    _relabel(b, "anything", "ok", None)
+    ok, e, _ = _errors(b)
+    assert not ok and "functions that cannot be fold-checked" in e
+
+
+@needs_drivers
+def test_an_honest_driver_stop_with_exit_12_verifies(tmp_path, monkeypatch):
+    b = _fault_folder(tmp_path, monkeypatch)
+    why = "INTEGRATION_ERROR integrate returned false\n"
+    (b / CASE / "rounds/r00/log.txt").write_text(why)
+    _relabel(b, why, "error", 12)
+    ok, e, _ = _errors(b)
+    assert ok, e
+
+
+@needs_drivers
+def test_functions_that_cannot_be_checked_give_an_honest_integration_error(tmp_path, monkeypatch, bundle):
+    b = _fault_folder(tmp_path, monkeypatch)
+    r00 = b / CASE / "rounds/r00"
+    good = np.loadtxt(bundle / CASE / "rounds/r00/corners.txt", ndmin=2)
+    np.savetxt(r00 / "corners.txt", good[:-1], fmt="%.17g")
+    (r00 / "integrated.done").write_text("folded 0 zero_area 0\n")
+    why = f"{len(good) - 1} rows of functions for {len(good)} triangles"
+    assert p5a._function_problem(good[:-1], len(good)) == why
+    _relabel(b, why, "ok", None)
+    ok, e, _ = _errors(b)
+    assert ok, e
+    _relabel(b, "another reason", "ok", None)
+    ok, e, _ = _errors(b)
+    assert not ok and "reason differs from what is wrong" in e
+
+
+def _solve_stage(**kw):
+    return dict(dict(stage="solve", status="timeout", seconds=p5a.SOLVE_ALLOWANCE_S, rc=None), **kw)
+
+
+def test_a_solve_timed_out_from_outside_may_run_past_its_budget_and_the_extra_is_reported():
+    errors, flags = [], []
+    p5a._check_solve_time("X", _solve_stage(seconds=p5a.SOLVE_ALLOWANCE_S + 0.018), errors, flags)
+    assert errors == [] and any("0.018 s more" in f for f in flags)
+
+
+def test_a_solve_timed_out_from_outside_before_its_budget_ran_out_is_refused():
+    errors = []
+    p5a._check_solve_time("X", _solve_stage(seconds=5.0), errors)
+    assert any("before its" in e for e in errors)
+
+
+@pytest.mark.parametrize("stage", [dict(status="ok", rc=0), dict(status="error", rc=1), dict(status="timeout", rc=0)])
+def test_a_child_that_returned_after_its_budget_is_still_refused(stage):
+    errors = []
+    p5a._check_solve_time("X", _solve_stage(seconds=p5a.SOLVE_ALLOWANCE_S + 0.018, **stage), errors)
+    assert any("above what is allowed" in e for e in errors)
+
+
+def test_an_outer_timeout_needs_no_solver_record_and_cannot_leave_one(tmp_path):
+    rec = _rec("TIMEOUT", "solve", ("field", "ok"), ("integration", "ok"), ("mesher", "ok"), ("cleanup", "ok"))
+    rec["stages"].append(_solve_stage())
+    errors = []
+    p5a._check_stages(rec, tmp_path, errors)
+    assert not any("solver.json" in e or "solver record" in e for e in errors), errors
+    (tmp_path / "solver.json").write_text("{}")
+    errors = []
+    p5a._check_stages(rec, tmp_path, errors)
+    assert any("cannot have left a solver record" in e for e in errors)
