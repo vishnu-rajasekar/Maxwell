@@ -978,9 +978,61 @@ def test_an_honest_driver_stop_with_exit_12_verifies(tmp_path, monkeypatch):
     b = _fault_folder(tmp_path, monkeypatch)
     why = "INTEGRATION_ERROR integrate returned false\n"
     (b / CASE / "rounds/r00/log.txt").write_text(why)
+    (b / CASE / "rounds/r00/corners.txt").write_text("")
     _relabel(b, why, "error", 12)
     ok, e, _ = _errors(b)
     assert ok, e
+
+
+def _exit_12_folder(tmp_path, monkeypatch, bundle, reason, corners):
+    """A driver stop with this reason and these kept functions: "none" keeps no file, "empty" an empty one, "good" the
+    complete finite functions, "nan" the same with one non-finite value, "short" all but the last row."""
+    b = _fault_folder(tmp_path, monkeypatch)
+    r00 = b / CASE / "rounds/r00"
+    why = f"INTEGRATION_ERROR {reason}\n"
+    (r00 / "log.txt").write_text(why)
+    good = np.loadtxt(bundle / CASE / "rounds/r00/corners.txt", ndmin=2)
+    if corners == "empty":
+        (r00 / "corners.txt").write_text("")
+    elif corners == "good":
+        np.savetxt(r00 / "corners.txt", good, fmt="%.17g")
+    elif corners == "nan":
+        good[0, 0] = np.nan
+        np.savetxt(r00 / "corners.txt", good, fmt="%.17g")
+    elif corners == "short":
+        np.savetxt(r00 / "corners.txt", good[:-1], fmt="%.17g")
+    _relabel(b, why, "error", 12)
+    return b
+
+
+@needs_drivers
+@pytest.mark.parametrize("reason,corners", [
+    ("cannot read the field", "none"),
+    ("weights file too short", "none"),
+    ("integrate returned false", "empty"),
+    ("integrate returned false", "good"),
+    ("integrate returned false", "nan"),
+    ("non-finite functions", "nan"),
+])
+def test_each_exit_12_reason_verifies_with_what_the_driver_must_have_kept(tmp_path, monkeypatch, bundle, reason, corners):
+    ok, e, _ = _errors(_exit_12_folder(tmp_path, monkeypatch, bundle, reason, corners))
+    assert ok, e
+
+
+@needs_drivers
+@pytest.mark.parametrize("reason,corners,says", [
+    ("cannot read the field", "good", "stops before any functions exist"),
+    ("weights file too short", "empty", "stops before any functions exist"),
+    ("integrate returned false", "none", "none were kept"),
+    ("integrate returned false", "short", "complete functions or an empty file"),
+    ("non-finite functions", "good", "all finite"),
+    ("non-finite functions", "none", "none were kept"),
+    ("non-finite functions", "empty", "needs complete functions"),
+    ("something the driver never says", "none", "not a reason the driver gives"),
+])
+def test_an_exit_12_reason_that_contradicts_the_kept_functions_is_refused(tmp_path, monkeypatch, bundle, reason, corners, says):
+    ok, e, _ = _errors(_exit_12_folder(tmp_path, monkeypatch, bundle, reason, corners))
+    assert not ok and says in e
 
 
 @needs_drivers

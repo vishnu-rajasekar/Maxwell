@@ -1058,6 +1058,40 @@ def _replay_match(off, cdir, rdirs, tmp, rec, errors, cid, historical=False):
         errors.append(f"{cid}: the case record's cycle check differs from the saved one")
 
 
+def _read_functions(path):
+    """Saved corner functions, or None when the file is absent, empty or not a table of numbers (a stopped driver can leave these)."""
+    if not path.exists() or not path.read_text().split():
+        return None
+    try:
+        return _txt(path)
+    except ValueError:
+        return None
+
+
+def _exit_12_conflict(pending, log, n):
+    """What is wrong between a driver's exit 12 reason and the functions it kept, or None. The driver has four such reasons,
+    and where each is raised (field_to_mesh.cpp) fixes what it must have kept. A false return from integrate can leave an
+    empty file, because its linear solve can fail before the functions are allocated."""
+    lines = log.strip().splitlines()
+    reason = lines[-1] if lines else ""
+    path = pending / "corners.txt"
+    if reason in ("INTEGRATION_ERROR cannot read the field", "INTEGRATION_ERROR weights file too short"):
+        return f"'{reason}' stops before any functions exist, but they were kept" if path.exists() else None
+    if reason not in ("INTEGRATION_ERROR integrate returned false", "INTEGRATION_ERROR non-finite functions"):
+        return f"'{reason}' is not a reason the driver gives for exit 12"
+    if not path.exists():
+        return f"'{reason}' comes after the functions are written, but none were kept"
+    returned_false = reason.endswith("returned false")
+    if returned_false and not path.read_text().split():
+        return None
+    corners = _read_functions(path)
+    if corners is None or corners.shape != (n, 6):
+        return f"'{reason}' needs complete functions{' or an empty file' if returned_false else ''}"
+    if not returned_false and np.isfinite(corners).all():
+        return f"'{reason}' but the kept functions are all finite"
+    return None
+
+
 def _check_pending_marker(cid, pending, rec, stage, n, errors):
     """A marker in an unfinished round certifies its functions, whatever the status says. An integration error is one of
     two things: the driver stopped with exit 12 before writing any marker, or the driver finished and its functions could
@@ -1065,7 +1099,7 @@ def _check_pending_marker(cid, pending, rec, stage, n, errors):
     marker, status = pending / "integrated.done", rec["status"]
     if not marker.exists() and status != "INTEGRATION_ERROR":   # a child killed part way may have left half a file; nothing certifies it
         return
-    corners = _txt(pending / "corners.txt") if (pending / "corners.txt").exists() else None
+    corners = _read_functions(pending / "corners.txt")
     problem = None if corners is None else _function_problem(corners, n)
     if marker.exists():
         if corners is None or (problem and status != "INTEGRATION_ERROR"):
@@ -1081,6 +1115,8 @@ def _check_pending_marker(cid, pending, rec, stage, n, errors):
             errors.append(f"{cid}: INTEGRATION_ERROR from a driver stop needs exit 12 and no marker; found exit {stage.get('rc')}, marker {marker.exists()}")
         if not (pending / "log.txt").exists() or rec.get("why") != (pending / "log.txt").read_text()[-300:]:
             errors.append(f"{cid}: the integration error's reason differs from the driver's log")
+        elif (conflict := _exit_12_conflict(pending, (pending / "log.txt").read_text(), n)):
+            errors.append(f"{cid}: exit 12: {conflict}")
     elif not marker.exists() or corners is None or not problem:
         errors.append(f"{cid}: INTEGRATION_ERROR after integration finished needs a marker and functions that cannot be fold-checked")
     elif rec.get("why") != problem:

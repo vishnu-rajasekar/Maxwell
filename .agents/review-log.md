@@ -5506,3 +5506,491 @@ Every public attack below starts from a full copy of all 20 `..c` cases, refresh
 | wrong_case_identity | Rejected | 87.10 |
 
 Final integrity check: repository status matches the initial snapshot; all ten snapshotted policy/review/specification/source/test files remain byte-identical. The pinned reference manifest remains `be44abae11044bf15a67341e3c3dae97cb7968931c5a831223ccfd8dec6b0934`. Reviewed specification SHA-256: `34202153a5bd003421692c98e9be9702f4baef6b9716f35518569ae22b5edd63`. The report structure, completed check counts and final integrity assertions are checked by `/private/tmp/cobra_p5b_impl_review_3_finish.py`.
+
+
+## 2026-10-31 — Increment 14 / P5c readiness review 1
+
+**NOT READY**
+
+Draft 1 answers most of P5b readiness findings 3–6. The scale and orientation predictions are supported by the pinned source, using the saved frame vectors is justified, and the planar tolerances need not be loosened. Two bounded changes are required: Part 0 would reject an honest integration failure, and the completed-map rule conflicts with the failure statuses.
+
+This is a readiness review, not an implementation or numerical-results checkpoint. No dependency was built or executed, no planned case or suite was run, and no network access was used. No private geometry or private run folder was opened. Repository files were not changed.
+
+### Required changes
+
+1. **Allow the empty corner file actually produced by “integrate returned false”.**
+
+   **Location:** plan lines 31–44, especially the third row at line 38; exit criterion 1 at lines 247–248.
+
+   **Problem:** Writing a matrix does not establish that it is complete. The driver creates default-empty `NFunction, NCorner` at `Cobra/scripts/exploratory/p5a/field_to_mesh.cpp:103`, calls the integrator at line 104, creates `corners` with `NCorner.rows()` at line 108, writes it at line 110, and only then checks the Boolean at line 111.
+
+   The actual integrator is in the checked-in `scripts/exploratory/p5a/integrate_weighted.h`, not an unspecified external implementation. Its LU failure returns false at lines 246–251, before either allocation of `NCornerFunctions` at lines 312–315 and 350–353. The later normal exit returns `success`, which is set to true at line 332 and returned at line 355. Thus the real false-return path leaves a zero-row corner matrix. The driver writes an empty/whitespace `corners.txt` and exits 12. Requiring complete functions would refuse this honest failure.
+
+   The other three rows agree with the driver's control flow: the field-read and short-weight exits precede corner writing (lines 83 and 97), and the non-finite exit follows corner writing and an explicit failed `allFinite()` test (lines 110–112). The latter must require the expected complete shape and at least one non-finite entry.
+
+   **Concrete fix:** Change the third row to require that `corners.txt` was written, while allowing it to be empty; do not require fold-checkable functions for that reason. Preserve the earlier agreed complete-finite false-return control rather than introducing a blanket finite-functions ban. Add an empty-file control and paired missing-file attack, alongside the four row controls/attacks and the existing non-finite-control/finite-replacement attack. Keep exit 12, no completion marker, the exact recognised last error line, and agreement with the saved reason. Unknown reasons remain refused. No driver, numerical setting or tolerance change is needed.
+
+   This fixes the review-3 false pass at `increment12_p5a.py:1079–1083` without creating a false refusal. The parent records exit 12 immediately at lines 599–605, so its honest failure does not first acquire a completed round.
+
+2. **Make lifecycle failure and retained-map assessment consistent.**
+
+   **Location:** plan lines 196–225 and regressions at lines 227–229.
+
+   **Problem:** The status table assigns `MIQ_ERROR` whenever the child exits non-zero, including after writing all outputs. It assigns `ERROR` for a parent fault. But verification item 4 recomputes the terminal status from a complete map and says that a complete fold-free map cannot remain behind `MIQ_ERROR`. A child can write its files and then fail, or the parent can fail after the files exist. Following either rule literally violates the other.
+
+   There is a second ambiguity in the same contract: line 209 requires all files before a fold count, whereas item 4 requires counts whenever UV/FUV are complete. A valid saved map with another output missing fits `MIQ_ERROR` yet still has independently countable folds and seams. Item 7's “nothing else” also conflicts with checking such retained maps. Finally, `FOLDS` and `SEAM_ERROR` overlap when both checks fail.
+
+   **Concrete fix:** Keep the small terminal-status list, but distinguish it from the map assessment. Preserve a supported child/parent failure status and its existing row evidence. Whenever UV/FUV form a valid complete map, always recompute and report its folds, zero areas and seams, including under a failure status. Record a map assessment using `SEAM_ERROR` first, otherwise `FOLDS`, otherwise `FOLD_FREE`. Require the helper comparison and printed-flip cross-check for that valid map regardless of the terminal label. Missing or malformed UV/FUV can remain a verified failed attempt; they cannot support a map claim.
+
+   Restrict the terminal success statuses to an otherwise completed attempt, and explicitly exempt supported lifecycle failures from replacement by the map assessment. Replace “hidden behind MIQ_ERROR” with a ban on suppressing or misreporting retained-map metrics. Test an honest complete-map/non-zero-exit control and a parent-fault-after-output control; reject an altered error label on a normal completed control, suppressed metrics, and altered map assessments/counts. This reconciles existing records and numbers; it does not require a stronger history check or replay of failed numerical solves.
+
+### Non-blocking points
+
+**Earlier MIQ findings.**
+
+| P5b readiness finding | Assessment of this draft |
+|---|---|
+| 3: adapter, singularities, arguments, corners, helper rebuilding | Answered. The helper order, supplied-data overload, all rounding arguments, empty extra constraints, output indexing and helper rebuilding are explicit. Keeping both saved frame vectors is a justified replacement for the earlier perpendicular conversion. |
+| 4: physical scale and orientation | Answered by the pinned source and a fair gated planar experiment. Actual MIQ execution remains to be checked after implementation. |
+| 5: determinism, budgets, terminal states, failed attempts | K_T1 and the exact byte comparison are frozen; the first result stands; the replay branches and whole-child 900 s budget are clear. Required change 2 resolves the remaining internal conflict. |
+| 6: dependencies, quarantine, integrity, build boundary | Pins and archive hashes match. Direct compilation reasonably replaces the CMake-distribution requirement. The proposed authenticity level is acceptable for this bounded local evaluation, with the limits below. |
+
+**Part 1 source audit.** Paths below are relative to the supplied quarantine root, ending in `libigl_quarantine_20261031`. These are source observations, not results from running the libraries.
+
+| Claim | Source and assessment |
+|---|---|
+| Supplied-data overload and helper equivalence | `libigl/include/igl/copyleft/comiso/miq.h:97–116` defines the exact overload and arguments. `miq.cpp:1500–1535` runs the same bisector → cross comb → mismatch with true → singularity → seams → frame comb → supplied-data MIQ sequence. Correct. |
+| Scale | `miq.cpp:1457` divides the argument by the bounding-box diagonal. Lines 854–879 form the weighted gradient normal equations, with RHS targets `PD1 × gradientSize/diag` and `−PD2 × gradientSize/diag`. `comiso/Solver/ConstrainedSolver.hh:74–101` specifies Ax=b; the MIQ call at `miq.cpp:1134` supplies regularisation 0. Correct: for unit vectors, `gradientSize = diag/t = 1/length_ratio`. V itself is not rescaled; the diagonal enters the RHS scale. |
+| Directional comparison | Checked-in `Cobra/scripts/exploratory/p5a/integrate_weighted.h:56–84` gives `paramLength = diag × lengthRatio` and the edge-difference target. Its shared average-norm adjustment cancels between field and paramLength. The plan correctly calls this intended density, not a guaranteed final edge length. |
+| Unit lengths and reported angles | Independently loaded only pinned public K_T1, C_T2 and C_T6 field/triangulation/prepare files after checking their hashes against the public manifest. Maximum unit-length error was 4.44e−16 in each. `diag × length_ratio − target_edge` was 0 m in each. K_T1 angles were 78.9945933°–101.0349410°; C_T2 89.9989122°–90.0011771°; C_T6 89.9969793°–90.0029102°. Line 153's “within 0.003°” is rounded: C_T6 reaches about 0.003021°. “About 0.003°” or “within 0.0031°” is more accurate, without changing any gate. Private fields were not inspected. |
+| Orientation | `libigl/include/igl/local_basis.cpp:35–42` makes B1/B2/normal right-handed. `comb_frame_field.cpp:36–69` chooses the minimum and maximum positive angular offsets from the combed bisector, retaining signed original vectors. The minus sign at `miq.cpp:879` gives the second target the required handedness. Positive signed area for an aligned regular map follows. `miq.cpp:1414–1418` regards area ≤0 as flipped. This is a source-defined prediction, not a guarantee that integration will avoid folds. |
+| Frame field without perpendicular conversion | `compute_frame_field_bisectors.cpp:34–60` constructs angular bisectors, and `comb_frame_field.cpp:36–69` selects among ±PD1 and ±PD2 without orthogonalising or normalising the stored vectors. `miq.cpp:874–879` fits them directly. The non-collinear sheared fields do not need the earlier projection. Qualify “any non-zero angle” as non-collinear: parallel and antiparallel lines are degenerate; the assertion at `comb_frame_field.cpp:62–66` also matters. This wording issue does not obstruct the declared fields or settings. |
+| Output/corner mapping | `miq.cpp:1202` cuts V/F; `mapCoords` at lines 952–971 uses Fcut to produce WUV and assigns UV by cut-vertex row. Lines 1247–1248 return UV_out and Fcut. `libigl/include/igl/cut_mesh.h:28–33` describes duplicated vertices and redirected face indices; `cut_mesh.cpp:22–26,125–129` preserves face/corner order. `UV[FUV[f,k], :2]` is correct. |
+| Failure behaviour | `miq.h:98` and `comiso/Solver/ConstrainedSolver.hh:92–101` return void; `miq.cpp:1134` has no success value to check. Deeper Eigen factorisation/solve methods do return success (`comiso/Solver/EigenLDLTSolverT.cc:81–94`, `EigenLDLTSolver.cc:76–85`), but `MISolver.cc:87–94` ignores those values. Therefore a normal child exit alone does not establish success. Shape/range/finiteness checks and fold/seam recomputation are appropriate. A finite but folded/collapsed output remains possible. |
+| Rounding/stiffening | `miq.h:38–43,108–116` documents the reserved stiffness parameter and defaults. `miq.cpp:1223–1248` performs up to iter solves and returns the last result; lines 1374–1406 stop stiffening once no flip remains. Tutorial `libigl/tutorial/505_MIQ/main.cpp:238–241,283–297` uses iter=0; the header defaults to 5. Correct. |
+| Boundary handling | `miq.h:27–29` contains the stated boundary warning. `libigl/include/igl/find_cross_field_singularities.cpp:32–38,50–55` zeros the flags and skips boundary vertices. Correct; this does not establish boundary quality for a later extracted mesh. |
+
+**The planar check is achievable in principle.** On a small, well-shaped connected triangulation of the declared rectangle, a constant frame has zero interior mismatch and no interior singularities. The cutter's flood/retraction rules (`cut_mesh_from_singularities.cpp:45–75,77–138,154–174`) leave the boundary cycle after removing interior dangling branches. Boundary edges are skipped when collecting MIQ seam constraints (`miq.cpp:448–454`). Consequently there are no interior seam-translation variables or singular coordinates that would force integer rounding to distort the affine solution. The origin constraint fixes vertex 0 when there is no singularity (`miq.cpp:745–764`). Extra rounded vertices and hard features are empty.
+
+CoMISo takes its direct continuous path when there are no integer variables (`comiso/Solver/MISolverT.cc:64–83`; `MISolver.cc:87–94`). Thus the exact affine gradient is a feasible zero-residual fit. An irregular mesh does not by itself prevent it, and the boundary warning does not impose approximate gradients here. A badly conditioned fixture could fail numerically; choosing a modest non-degenerate fixed fixture is routine implementation work, not a missing scientific design decision. Freeze it in the test before the gate, as the plan intends.
+
+As an independent algebra check, I assembled the gradient normal equations on a nine-vertex/eight-triangle irregular 12 m × 8 m rectangle, anchored vertex 0, and solved for a permitted quarter-turn target. Maximum Jacobian errors were 4.44e−16 for P1 and 1.39e−16 for P2; scaled UV disagreement was 2.66e−15. The reduced matrix condition number was about 73.8. This calculation executed no quarantined code and does not certify the future MIQ binary. It does show no mathematical need to relax 1e−6 or replace the affine Jacobian requirement with a loose average-scale test. The scale-copy check is fair because vertex order, fields and the origin anchor are preserved.
+
+**Pins, contents and authenticity.** All three local working trees are clean, and all recorded pins and archive hashes match exactly:
+
+| Tree | HEAD | SHA-256 of git archive HEAD |
+|---|---|---|
+| libigl | 66b3ef2253e765d0ce0db74cec91bd706e5ba176 | 07e07ecabae423724f5e997233dcef656d86e453775e4c8cc819266b05c56234 |
+| CoMISo | 536440e714f412e7ef6c0b96b90ba37b1531bb39 | 086451bd758bfa5ed3946d2b545f848c75a176718a2e1c8603358a372d367fa3 |
+| Eigen | 21ae2afd4edaa1b69782c67a54182d34efe43f9c | 1afd906abe1d476a70535ddaee1ece9325f7650ba7c4aad74324ecafe1109b88 |
+
+Local origins are the three stated HTTPS repositories. libigl's local v2.4.0 tag points to the stated commit. The dependency recipes name the CoMISo commit (`libigl/cmake/recipes/external/comiso.cmake:7–16`) and Eigen 3.3.7 (`external/eigen.cmake:7–16`); Eigen's version macros at `eigen/Eigen/src/Core/util/Macros.h:14–16` are 3,3,7. The Eigen checkout lacks a local tag, so a local tag-to-commit check was unavailable; the exact commit and archive pin nevertheless match. Recursive Git tree inspection found only ordinary tracked file modes, no symlinks or submodules.
+
+The three commits have no commit signature, and libigl's local tag is lightweight. This establishes content identity and agreement with the supplied pins; it is not an independent publisher signature. The absolute claim that the projects publish no signatures/checksums anywhere cannot be established from these offline checkouts. Record “none available in the acquired evidence” unless there is separately retained evidence.
+
+My risk judgement is that the declared primary HTTPS sources, exact pins, recipe agreement, inspected source, no build hooks/dependency fetching, and fail-closed local network control are adequate for this limited evaluation. No additional human authenticity decision is required solely because these commits are unsigned. This accepts the explicitly stated limited assurance; it does not establish a shipping or distribution decision. A changed source, unmatched hash or inability to meet the controls must stop for the user.
+
+**Direct build and notices.** The five named CoMISo sources and `INCLUDE_TEMPLATES` agree with `comiso/CMakeLists.txt:10–23`; Accelerate agrees with lines 38–40. The dependency fetches avoided by this plan are visible in the recipe lines cited above. Reproducing the include layout, including the CoMISo prefix supplied by `comiso.cmake:20–29`, is routine build-file work. Nothing in the inspected build recipe requires executing downloaded configuration code. A build failure remains UNAVAILABLE, with no conclusion about MIQ.
+
+Preserve actual licence notices in the dependency record. MIQ's own file header is MPL-2.0 (`miq.cpp:5–7`), while it includes GPL CoMISo headers at lines 25–28. The evaluation program's combined dependency boundary is therefore the material issue; “all copyleft files are GPL” is too broad a file-level description. gmm's notice is LGPL-3.0-or-later with exceptions (`comiso/ext/gmm-4.2/include/gmm/gmm.h:8–28`); Eigen's mixed-notice warning and optional MPL-only define are at `eigen/COPYING.README:1–18`. These refinements do not require a new build design or a shipping decision now.
+
+**Network control.** The proposed deny-network profile is a reasonable control for these native child processes when sandbox-exec can apply it. Apply it to planar runs, planned runs, the determinism probe, helper rebuilding and replay, as “every child” already requires. Treat launcher failure as a stop, not as MIQ_ERROR evidence about the method, and never fall back to an unsandboxed private run.
+
+In this review environment, the harmless command `sandbox-exec -p '(version 1)(allow default)(deny network*)' /usr/bin/true` failed with “sandbox_apply: Operation not permitted”. No network attempt was made. The installed manual marks sandbox-exec deprecated. I therefore cannot reproduce the earlier session's successful network-denial test here. The plan already stops on missing/failed sandbox-exec, so this is an operational availability limit, not a reason to weaken the control or a further readiness defect.
+
+**Small verification scope.** After required change 2, the proposed contract is proportionate: fixed reference inputs and settings, current source/binary identities, UV/FUV validity, helper rebuilding, fresh fold/seam counts, and the library's printed count. Keep the printed count comparison at A≤0, not P5a's score: P5a also counts very small positive areas as zero-area (`field_mesh.py:233–245`), whereas MIQ does not. The quarter-turn/integer-translation seam test is exactly `field_mesh.py:263–283`, with its existing 1e−9 tolerance.
+
+There is no requirement here to defeat a consistent rewrite of every saved record, prove chronology, or replay a non-deterministic numerical solve. The stated limitation is honest. The time rule's final “excess is reported, not refused” should govern observer overhead; it should not recreate P5b's earlier just-over-budget false refusal.
+
+**Privacy, historical checkpoints and reading results.** Separate private folders, local-only arrays/logs and repository summaries limited to the stated aggregate counts respect this plan's boundary. The stricter no-opening rule for this review was obeyed; the private manifest hash and private-input claims were not independently checked. That limitation must not be described as private numerical reproduction.
+
+Repeating the public P5b run after the shared source edit is coherent: `increment13_p5b.py:201–202,436–442` includes and compares the P5a source. The twenty byte comparisons check unchanged output; they do not reopen the failed P5a/P5b checkpoints or add independent samples.
+
+A completed map with score zero and clean seams is a fair stated target for the next reviewed extraction plan, without implying panels, good boundaries or global injectivity. Fewer folds do not meet that target. The “field becomes the leading suspect” sentence at lines 264–265 is a hypothesis, not an inference established by two unsuccessful integration routes. Boundary handling, fixed settings and integrator limitations remain alternative explanations; timeouts/errors are availability or execution outcomes rather than measured “no improvement”. Report them accordingly. This wording does not change the declared acceptance gate.
+
+### Commands run
+
+All shell commands used the repository root as working directory. Only the requested report was written, under /private/tmp. No subagents, pytest run, driver invocation, compiler, installer, fetch, commit or network test was used.
+
+Read-only inspection used `pwd`, bounded `rg --files` and `rg -n`, `cat`, `tail`, `head`, `sed -n`, `nl -ba`, `shasum -a 256`, `git status --short/--porcelain=v1`, `git diff --stat/--name-only`, and `test ! -f ... || cat ...`. These covered the requested policies, plan, readiness findings 3–6, final P5b review 3, active handoff, relevant architecture/task rules, named code and the weighted integrator. Commands shown inside historical logs were read, not executed.
+
+The source-tree checks were:
+
+```sh
+Q=/private/tmp/claude-501/-Users-apple-Desktop-DEV-maxwell-Cobra/65e288c1-f167-44a2-b378-f7040ac25f6b/scratchpad/libigl_quarantine_20261031
+for part in libigl comiso eigen; do
+  git -C "$Q/$part" -c core.fsmonitor=false rev-parse HEAD
+  git -C "$Q/$part" -c core.fsmonitor=false status --porcelain=v1 --untracked-files=all
+  git -C "$Q/$part" remote -v
+  git -C "$Q/$part" archive HEAD | shasum -a 256
+done
+```
+
+Additional Git reads used `ls-tree HEAD`, `ls-tree -r HEAD` (filtered for unusual file modes), `ls-tree -r --name-only HEAD`, `tag --points-at HEAD`, `log -1 --format=...`, and `cat-file -t/-p refs/tags/v2.4.0`. All were local reads. A search for packed-refs reported that CoMISo/Eigen have no packed-refs file; that was not treated as evidence about remote publication.
+
+The only numerical command was an original standard-input Python calculation:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python - <<'PY'
+# Read only the three named public cases, check their files against
+# the pinned public manifest, calculate norms/angles/density agreement.
+# Separately assemble and solve the nine-vertex planar gradient
+# normal equations with NumPy for scales 1 and 3.
+PY
+```
+
+Exit 0; the measured results are given above. No repository module or code from the quarantined folders was imported. This command was an algebra/public-input check, not MIQ execution.
+
+The launcher inspection used `command -v sandbox-exec`, the harmless sandbox-exec/true command quoted above, and `man sandbox-exec | col -b | head -n 70`. The launcher failed before executing true; the documentation read succeeded.
+
+The public reference manifest SHA-256 is still `be44abae11044bf15a67341e3c3dae97cb7968931c5a831223ccfd8dec6b0934`. Reviewed plan SHA-256: `92f822edce7ad524dc9f27907c87b5e6b31196fbc9dc4f8918472a33f8dae7f5`. Final repository status matches the initial status: existing changes to .agents/RUN_PLAN.md and .claude/settings.json, and the same untracked entries. This review adds no repository changes.
+
+
+
+## 2026-10-31 — Increment 14 / P5c readiness review 2
+
+**NOT READY**
+
+Both required changes from readiness review 1 are answered correctly. One new, reproduced numerical false pass remains: finite UV coordinates can overflow during the area calculation, allowing a collapsed map to receive zero folds, zero zero-area triangles and clean seams. This falls inside the agreed narrow verification contract; it does not ask for stronger run-history checks.
+
+This is a readiness review of draft 2, SHA-256 `65a1c8e681317a6aac76060c4914ca92125b606bcf2d34500f7bd4d76481d02b`. It is not an implementation or results checkpoint. No private geometry, private run data or excluded directory was opened. No repository file was changed. No quarantined code was built, compiled, imported or executed; no network access was used.
+
+### Required changes
+
+1. **Require finite calculated areas before accepting map counts or an assessment.**
+
+   **Location:** plan lines 187–188, 211–214 and 237–245; `Cobra/src/facade_copilot/field_mesh.py:236–245`; pinned `libigl/include/igl/copyleft/comiso/miq.cpp:1414–1418`.
+
+   **Problem:** Map validity currently requires finite UV, then delegates counting to P5a's existing functions. Those functions check finite coordinates but do not check finite calculated areas. Subtraction of overflowing products can produce NaN. Both `A < 0` and `A <= threshold` are false for NaN, so such triangles disappear from both counts. MIQ's `Area <= 0` has the same weakness. Its printed flip cross-check therefore cannot close this gap.
+
+   I reproduced this using only the selected checked-in counting functions and two synthetic triangles:
+
+   ```python
+   F = np.array([[0, 1, 2], [0, 2, 3]])
+   UV = 1e200 * np.repeat(np.arange(4.)[:, None], 2, axis=1)
+   corners = UV[F].reshape(-1, 6)
+   ```
+
+   Every UV coordinate is finite. Every vertex lies on `u = v`, so both triangles have exactly zero mathematical area. FUV is in range and each UV id consistently belongs to one original vertex. The functions return:
+
+   | Fixture | Calculated areas | Folded | Zero-area | Score | Seam failures | Count of A ≤ 0 |
+   |---|---|---:|---:|---:|---:|---:|
+   | Regular unit square | 0.5, 0.5 | 0 | 0 | 0 | 0 | 0 |
+   | Collapsed, ordinary coordinates | 0, 0 | 0 | 2 | 2 | 0 | 2 |
+   | Same collapse, coordinates scaled by 1e200 | NaN, NaN | 0 | 0 | 0 | 0 | 0 |
+
+   This establishes a defect in the proposed numerical check, not an observed result from a future P5c verifier or MIQ run. It is new evidence for revisiting this particular previously accepted check. It does not reopen the accepted API, scale, orientation, seam definition or tolerances.
+
+   **Concrete fix:** Add an explicit P5c requirement that all signed areas used for classification are finite, before interpreting fold/zero-area counts, comparing the printed count or assigning any map assessment. Arithmetic failure must give no map claim; for a child that exited 0, support `MIQ_ERROR` with an explicit numerical-output reason. A pre-existing supported lifecycle failure keeps its status and records the unusable map. `--verify` must refuse recorded counts or `FOLD_FREE`/`FOLDS`/`SEAM_ERROR` assessments for such a map. Add the large finite collapsed fixture beside an ordinary valid control and the ordinary collapsed control, including a refreshed-hash attack claiming zero counts. This can be a P5c wrapper check; no P5a/P5b tolerance change or reopening of their verdicts is needed.
+
+### Non-blocking points
+
+- **Review 1, required change 1: answered.** Lines 32–47 match the driver's four exit-12 paths. The LU failure returns before corner allocation (`integrate_weighted.h:246–251,312–315`); the driver nevertheless writes the empty file before testing the Boolean (`field_to_mesh.cpp:103–112`). Empty and complete-finite false-return controls remain allowed, a missing file is attacked, and the non-finite reason requires complete functions containing a non-finite value. Exit 12, no completion marker, exact final reason and saved-reason agreement remain required. Unknown reasons are refused. The current checker remains unfixed until Part 0 is implemented, as the plan states.
+
+- **Review 1, required change 2: answered.** Lines 208–245 separate how the attempt ended from what its retained map shows. Seam failure has priority over folds. Supported child and parent failures retain their status; valid retained maps still require counts, assessment and helper comparison. Missing/malformed maps support no map claim. Normal success requires exit 0 and every valid output. The complete-map/non-zero-exit and parent-fault controls, plus the altered-label, suppressed-metric and altered-assessment/count attacks, cover the earlier contradiction. Comparing only helper files that survived a failure is sensible; normal attempts require all of them. The printed-count comparison applies when that line survived in the log. This does not require reconstructing an absent line after a failure.
+
+- **`--already-offline`: a reasonable explicit public verification option.** It addresses nested-sandbox launcher failure without allowing a private run to fall back to an unwrapped child. Treat it as the caller's assertion of an existing offline environment, not as a mechanism that creates or proves network isolation. Validate the recognized public plan, exact case set and pinned input identity before launching anything; a folder's name alone is insufficient. Keep the private-plan refusal before any child launch and print use of the option. The exception at lines 127–130 should also say whether it covers public `--verify --replay` children or only `--helpers-only`; either bounded public interpretation is implementable. Do not silently broaden it to case creation or private verification. Synthetic tests can check launch arguments and early refusal without accessing private data or attempting a network connection. I did not retest sandbox-exec or the environment's network isolation.
+
+- **Stand-in rule: clarify the last sentence at lines 254–255.** Literally, it skips tests needing the real program when it is absent and uses a stand-in “otherwise”, when it is present. State the intended split directly: harness controls and attacks use an isolated stand-in; real-driver integration tests use the real binary when present and skip when absent; neither builds dependencies during the canonical suite. Stand-in outputs exercise file handling and refusal rules, and cannot satisfy the actual build, planar or twelve-case evidence gates. Those separate gates already require real numerical execution, so this is a test-wording point rather than another numerical-design blocker. Never overwrite the actual tool binary to install a fixture.
+
+- **Wrong inputs, code, mappings and counts:** apart from the arithmetic gap above, the stated contract provides the necessary checks. Input reconstruction and field/prepare comparisons must use the pinned reference for that exact case, rather than just an internally consistent saved copy. Code comparison includes the harness and counting code, the driver source and the recorded binary identity. Integer/range/shape checks and the association `FUV[f,k] → F[f,k]` precede corner extraction; seams use the original reference F. Counts and assessment are recomputed independently of the saved status. Refreshed hashes cannot excuse a mismatch in any of these comparisons. A coherent rewrite of an entire history remains outside scope, as already accepted. Adding direct wrong-source, wrong-binary and wrong-prepare/off attacks would make these mandatory checks easier to audit; they do not need a broader verifier design.
+
+- **No new mathematical or status contradiction found.** The supplied-data helper sequence, fixed rounding/stiffening arguments, cut-corner indexing, scale prediction and planar gate still agree with the pinned source. I rechecked the relevant source sections and all three local commit/archive pins; the trees are clean and hashes match the plan. Earlier accepted acquisition/build decisions remain accepted. The licence, angle-range and negative-result wording now incorporate the earlier refinements. “Parallel” at line 165 should mean collinear, including antiparallel. A clean map still does not establish global injectivity or panel quality, which remain outside this checkpoint.
+
+### Commands run
+
+All commands ran from `/Users/apple/Desktop/DEV/maxwell`. Only this report was written, under `/private/tmp`. No suite, planned case, driver, compiler, installer, fetch, commit or network test was run. Commands quoted inside inspected files were not executed.
+
+Read-only inspection used:
+
+```sh
+pwd
+git status --short
+git diff --stat
+git diff --name-only
+git -c core.fsmonitor=false status --porcelain=v1
+rg --files -g 'AGENTS.md' -g 'ARCHITECTURE.md' -g 'IMPLEMENTER_REVIEWER_PROTOCOL.md' -g 'TASKS.md' -g 'INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md' -g 'review-log.md' -g 'maxwell-cai-handoff.md' -g '!**/runs/**' -g '!**/tests/rhino/**' -g '!**/*roof*/**' -g '!**/*Roof*/**' -g '!**/*ROOF*/**'
+cat AGENTS.md Cobra/AGENTS.md Cobra/ARCHITECTURE.md Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md Cobra/TASKS.md
+cat Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md
+tail -n 260 .agents/review-log.md
+wc -l Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md .agents/review-log.md
+rg -n '^## ' .agents/review-log.md | tail -n 8
+sed -n '5511,5577p' .agents/review-log.md
+sed -n '5577,5647p' .agents/review-log.md
+test ! -f .agents/maxwell-cai-handoff.md || cat .agents/maxwell-cai-handoff.md
+```
+
+Additional bounded `rg -n`, `nl -ba ... | sed -n ...`, `sed -n` and `head` reads covered the named four code files, `Cobra/tests/test_increment12_p5a.py`, `Cobra/tests/test_increment13_p5b.py`, and the task/protocol rules. No test module was imported. `shasum -a 256` covered the plan, both AGENTS files, the four named code files and the review log.
+
+Pinned-source reads and identity checks:
+
+```sh
+Q=/private/tmp/claude-501/-Users-apple-Desktop-DEV-maxwell-Cobra/65e288c1-f167-44a2-b378-f7040ac25f6b/scratchpad/libigl_quarantine_20261031
+for part in libigl comiso eigen; do
+  git -C "$Q/$part" -c core.fsmonitor=false rev-parse HEAD
+  git -C "$Q/$part" -c core.fsmonitor=false status --porcelain=v1 --untracked-files=all
+  git -C "$Q/$part" archive HEAD | shasum -a 256
+done
+```
+
+`nl -ba ... | sed -n ...` inspected only these libigl source sections: `miq.cpp:948–980,1200–1255,1300–1436,1440–1538`, `miq.h:75–125`, `comb_frame_field.cpp:30–74` and `compute_frame_field_bisectors.cpp:28–65`. All are source-data reads.
+
+The numerical reproducer, exit 0:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python - <<'PY'
+import ast
+from pathlib import Path
+import numpy as np
+p = Path('Cobra/src/facade_copilot/field_mesh.py')
+tree = ast.parse(p.read_text())
+names = {'ParamError', 'fold_count', 'interior_edges', 'seam_check'}
+selected = [n for n in tree.body
+            if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name in names]
+ns = dict(np=np, ZERO_AREA=1e-12, SEAM_TOL=1e-9,
+          _QUARTERS=[np.array([[1,0],[0,1]]), np.array([[0,-1],[1,0]]),
+                     np.array([[-1,0],[0,-1]]), np.array([[0,1],[-1,0]])])
+exec(compile(ast.Module(body=selected, type_ignores=[]), str(p), 'exec'), ns)
+F = np.array([[0,1,2], [0,2,3]])
+regular = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.]])
+for label, UV in [
+    ('regular', regular),
+    ('collapsed_small', np.repeat(np.arange(4.)[:,None],2,axis=1)),
+    ('collapsed_large', 1e200*np.repeat(np.arange(4.)[:,None],2,axis=1))]:
+    corners = UV[F].reshape(-1,6)
+    with np.errstate(over='ignore', invalid='ignore'):
+        fc = ns['fold_count'](corners)
+        seams = ns['seam_check'](F, corners)
+    print(label, 'finite_uv=', bool(np.isfinite(UV).all()),
+          'areas=', fc['area'].tolist(), 'folded=', len(fc['folded']),
+          'zero_area=', len(fc['zero_area']), 'score=', fc['score'],
+          'seam_failures=', len(seams),
+          'A_le_zero=', int((fc['area'] <= 0).sum()))
+PY
+```
+
+Only those four selected repository definitions were evaluated, with synthetic arrays and NumPy. No surface loader, run-data reader or quarantined source was executed. Final repository status matches the initial status: the same three tracked modifications and the same untracked entries.
+
+Report checks used `head -n 7`, `wc -l` and `shasum -a 256` on this temporary report, repeated the plan hash and repeated `git -c core.fsmonitor=false status --porcelain=v1`. The heading and verdict were present, the plan hash was unchanged and repository status was unchanged.
+
+
+## 2026-10-31 — Increment 14 / P5c readiness review 3
+
+**READY**
+
+Draft 3 is ready to freeze. Readiness review 2's required change is answered correctly, and its wording points have been incorporated without a new blocking contradiction. This is approval of the Class B plan, not an implementation, build or numerical-results checkpoint. Previously accepted points remain closed.
+
+Reviewed draft SHA-256: `5dc594f69077443df816594c9d669b2e6688d038e7b000101e84ee96f83c9ec4`.
+
+### Required changes
+
+None.
+
+### Non-blocking points
+
+- **Finite-area requirement: answered.** Plan lines 189–192 put the new check before P5a's counting functions. Lines 215–219 require every computed signed area to be finite before a map can receive counts or an assessment. Line 226 makes area overflow an output error even after child exit 0. Lines 231–233 preserve an already supported failure status; an unusable map receives assessment `none` under lines 215–219. Verification lines 243–251 apply those rules regardless of status and allow no map claim from malformed output. Together these refuse recorded zero counts or any `FOLD_FREE`, `FOLDS` or `SEAM_ERROR` assessment for the overflowing map. No P5a/P5b tolerance or counting-code change is required.
+
+- **All three fixtures and the attack: present and correct.** Lines 255–264 require controls made by the current code, refreshed hashes for attacks, a regular unit square, an ordinary collapsed map, and the same collapse scaled by `1e200`, plus an attack claiming zero counts for the last fixture. I independently evaluated the expression at `field_mesh.py:241–245` on the synthetic two-triangle square used in review 2:
+
+  | Fixture | Finite UV | Computed signed areas | Existing folded / zero-area counts | Draft 3 treatment |
+  |---|---|---|---|---|
+  | Regular unit square | Yes | 0.5, 0.5 | 0 / 0 | Valid map |
+  | Ordinary collapse onto `u = v` | Yes | 0, 0 | 0 / 2 | Valid map with two zero-area triangles; assessment `FOLDS` |
+  | Same collapse scaled by `1e200` | Yes | NaN, NaN | 0 / 0 | Invalid map; no counts or map claim |
+
+  The ordinary collapse is valid as a complete numerical map, not fold-free. The large collapse must not inherit the old zero counts. Refreshing hashes cannot make its areas finite; even an otherwise supported failure record cannot retain a zero-count map claim. The local script checked that implication of the proposed rule. It did **not** run a P5c verifier or demonstrate a passing implementation of the attack test.
+
+- **The printed-count check remains secondary.** The pinned source at `libigl/include/igl/copyleft/comiso/miq.cpp:1414–1418` computes the determinant and tests `Area <= 0`; NaN fails that comparison. Draft 3 correctly places finite-area validation ahead of the cross-check and limits the cross-check to valid maps. The printed count cannot rescue an unusable map.
+
+- **Offline option: clarified.** Lines 127–132 describe `--already-offline` as the caller's assertion, require the exact public case set and pinned inputs before a child starts, and expressly cover helper rebuilds and public replay only. This fits lines 120–125: private children still require the network-denying wrapper. It does not broaden the exception to creating runs or private verification. I did not test network isolation.
+
+- **Stand-ins: clarified.** Lines 262–264 assign harness controls and attacks to a separate temporary stand-in, keep the actual binary intact, and skip real-driver tests when it is absent. The stand-in cannot satisfy the build, planar or case gates. The canonical suite builds no driver.
+
+- **Other wording and attacks: incorporated.** Line 167 explicitly includes opposite vectors in the collinear refusal. Lines 257–259 add direct wrong-source, wrong-driver-hash, wrong-`input.off` and wrong-`prepare.json` attacks alongside the existing mapping/count attacks. Lines 231–234 and 299–303 retain the distinction between an unfinished attempt and a negative numerical result. The narrow scope at lines 22–25 and 266–268 remains intentional and sufficient for this checkpoint. No further requirement about reconstructing run history is added.
+
+Implementation review must still establish that the finite-area guard precedes classification, that numerical output failures are clearly recorded, and that the real verifier refuses the stated attacks. Those are checks against this plan, not reasons to delay freezing it.
+
+### Commands run
+
+All commands ran from `/Users/apple/Desktop/DEV/maxwell`. No repository file was modified. No excluded directory, private geometry or private run data was opened. No suite, driver, build, compiler, installer, fetch, commit or network operation was run. The quarantined source was read only as text. The only executed numerical code was a local synthetic NumPy calculation; it imported no repository or quarantined module.
+
+Read-only shell inspection:
+
+```sh
+pwd && rg --files -g 'AGENTS.md' -g 'ARCHITECTURE.md' -g 'IMPLEMENTER_REVIEWER_PROTOCOL.md' -g 'TASKS.md' -g 'INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md' -g 'review-log.md' -g 'field_mesh.py' -g 'maxwell-cai-handoff.md' -g '!**/roof*/**' -g '!**/Roof*/**' -g '!**/tests/rhino/**' -g '!**/runs/**' -g '!**/BaseSrf*'
+cat AGENTS.md Cobra/AGENTS.md Cobra/ARCHITECTURE.md Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md Cobra/TASKS.md
+tail -n 240 .agents/review-log.md
+awk '/^## / {entry=$0 ORS; next} {entry=entry $0 ORS} END {printf "%s", entry}' .agents/review-log.md
+nl -ba Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md
+nl -ba Cobra/src/facade_copilot/field_mesh.py
+wc -l Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md Cobra/src/facade_copilot/field_mesh.py && nl -ba Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md | sed -n '1,205p'
+nl -ba Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md | sed -n '204,330p'
+nl -ba Cobra/src/facade_copilot/field_mesh.py | sed -n '1,90p;210,325p'
+test ! -f .agents/maxwell-cai-handoff.md || cat .agents/maxwell-cai-handoff.md
+sed -n '1,220p' Cobra/IMPLEMENTER_REVIEWER_PROTOCOL.md
+sed -n '1,35p' .agents/maxwell-cai-handoff.md
+Q=/private/tmp/claude-501/-Users-apple-Desktop-DEV-maxwell-Cobra/65e288c1-f167-44a2-b378-f7040ac25f6b/scratchpad/libigl_quarantine_20261031
+nl -ba "$Q/libigl/include/igl/copyleft/comiso/miq.cpp" | sed -n '1402,1436p'
+shasum -a 256 Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md Cobra/src/facade_copilot/field_mesh.py .agents/review-log.md
+GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false diff --numstat -- Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md Cobra/src/facade_copilot/field_mesh.py
+```
+
+The synthetic check used this command, exit 0:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python - <<'PY'
+import hashlib
+import json
+import numpy as np
+
+# Synthetic arrays only. Expression copied from field_mesh.py:241-245.
+F = np.array([[0, 1, 2], [0, 2, 3]])
+regular = np.array([[0., 0.], [1., 0.], [1., 1.], [0., 1.]])
+collapsed = np.repeat(np.arange(4.)[:, None], 2, axis=1)
+for name, UV in [('regular', regular), ('collapsed', collapsed),
+                 ('collapsed_large', 1e200 * collapsed)]:
+    c = UV[F].reshape(-1, 6)
+    with np.errstate(over='ignore', invalid='ignore'):
+        A = 0.5 * ((c[:, 2] - c[:, 0]) * (c[:, 5] - c[:, 1])
+                   - (c[:, 3] - c[:, 1]) * (c[:, 4] - c[:, 0]))
+        folded = A < 0
+        zero = ~folded & (A <= 1e-12 * np.median(np.abs(A)))
+    finite = bool(np.isfinite(A).all())
+    print(name, 'finite_uv=', bool(np.isfinite(UV).all()),
+          'areas=', A.tolist(), 'finite_areas=', finite,
+          'old_folded=', int(folded.sum()), 'old_zero=', int(zero.sum()),
+          'new_map_eligible=', finite)
+    if name == 'regular':
+        assert A.tolist() == [0.5, 0.5] and finite and not zero.any()
+    elif name == 'collapsed':
+        assert A.tolist() == [0., 0.] and finite and int(zero.sum()) == 2
+    else:
+        assert np.isnan(A).all() and not finite
+        assert not folded.any() and not zero.any()
+        # Model the proposed rule, not a P5c verifier.
+        record = dict(status='MIQ_ERROR', assessment='FOLD_FREE',
+                      folded=0, zero_area=0, seam_failures=0)
+        payload = json.dumps(record, sort_keys=True).encode()
+        refreshed_hash = hashlib.sha256(payload).hexdigest()
+        assert refreshed_hash == hashlib.sha256(payload).hexdigest()
+        claims_map = record['assessment'] != 'none' or any(
+            key in record for key in ('folded', 'zero_area', 'seam_failures'))
+        refused = not finite and claims_map
+        assert refused
+        print('refreshed_hash_zero_count_attack:', 'refused by proposed rule=', refused)
+        for status in ('MIQ_ERROR', 'MIQ_TIMEOUT', 'INTERRUPTED', 'ERROR'):
+            assessment = 'none' if not finite else 'FOLD_FREE'
+            assert assessment == 'none'
+        print('supported_failure_statuses: retained; map assessment: none')
+print('synthetic arithmetic and rule checks passed')
+PY
+```
+
+The command listing omits only explanatory Python comments from the executed script. Tool discovery inspected available tool metadata. `apply_patch` wrote this temporary report. Final checks read its heading, checked its required sections, and repeated the three repository-file hashes above.
+
+
+## 2026-10-31 — Increment 14 / P5c implementation review 1
+
+**REPAIR REQUIRED — one blocking check linking the build to its source is missing. The public numerical results reproduced.**
+
+| Exit criterion | Verdict | Evidence and limits |
+|---|---|---|
+| 1. Part 0; P5b repeat; suite | PASS for independently checked scope | All four exit 12 rows match the table, including empty or complete functions for `integrate returned false`, and complete non-finite functions for the last row. Six controls and eight attacks are present. Selected P5a tests: 24 passed. P5b verification passed; independently compared all 20 `final.txt` files with the preceding `..c` run: all identical. The implementer's 712-test full-suite result was not rerun or independently confirmed. |
+| 2. Acquisition and build | Public records match; checker needs R1 | Recorded pins and tree digests match draft 3. Independently hashed the promoted libigl, CoMISo and Eigen files against the acquisition record. Actual build-record source hashes match the reviewed driver, build script and acquisition script. Flags retain assertions; only the five named object files are present. No fetch or rebuild performed. Historical acquisition order, first-attempt build and absence of other downloads remain claims supported by the records, rather than events independently observed here. |
+| 3. Planar gate | PASS, public | Saved P1/P2 checks recompute; real-driver planar test passed. Jacobian errors are 1.78e-15 and 8.60e-16; UV difference is 7.11e-15. Areas are positive. Creation gates the planned cases on this result. |
+| 4. Twelve attempts; verification and attacks | Public PASS except R1; private portion unverified | Public verifier passed and replayed all ten completed cases byte for byte. All 50 P5c tests passed, including the listed controls and attacks. No private folder was opened or verified. |
+| 5. Results and interpretation | Public numbers confirmed; private claims not independently checked | All ten public maps independently have zero folds, zero-area triangles and seam failures. P5a's pinned public case records also report zero at round 0 and the last round. Independently computed gradient medians range from 0.987292 to 1.017546, consistent with 0.99–1.02 when rounded to two decimals. The saved K_T1 probe is identical. The Results section fairly limits the comparison, treats replay as repeated computation, leaves the route unsuccessful on its reported private counts, and makes no mesh or solver claim. |
+| 6. Independent checkpoint | REPAIR REQUIRED | R1 below must be repaired against the existing criteria. This is a checker defect, not evidence that the public executable or its numerical results are wrong. |
+
+| Numbered verification item | Review result |
+|---|---|
+| 1. File set and hashes | Implemented; additions, removals and changed bytes are detected. |
+| 2. Code | Saved sources and binary identity are checked, but the source hashes in the build record are ignored: R1. |
+| 3. Inputs and settings | Pinned reference manifest and case files, rebuilt OFF text, raw field hash, reference values and fixed settings are checked. Seam failures use the reference F. |
+| 4. Map under every status | Integer FUV, dimensions, ranges, finite UV, corner ownership and finite signed areas precede counting. Recorded map numbers must exactly match recomputation, including failure records. |
+| 5. Attempt status | Normal completion needs exit 0, valid outputs and matching assessment. Non-zero completion can retain a valid map under `MIQ_ERROR`; parent faults retain their separate status and map. Failure controls passed. |
+| 6. Helpers | Rebuilt for each valid map; present arrays compared byte for byte; normal completion requires all helpers. |
+| 7. MIQ flip cross-check | Last printed count is compared with `A <= 0`, separately from the small-positive-area threshold. |
+| 8. Time | Timeout needs no return code and at least 900 s. A returned child's printed time is checked against the budget; parent overhead is flagged. No extra timeline guarantees were required. |
+
+**Required changes**
+
+| ID and location | Reproduction and effect | Concrete fix |
+|---|---|---|
+| R1 — `Cobra/scripts/increment14_p5c.py:600–612`, especially line 609 | On a temporary copy of the passing public folder, replace only the `miq_driver.cpp` hash in `build_record.txt` with 64 zeros and refresh only that file's manifest entry. Leave the sources, plan, binary, inputs, outputs and every count unchanged. `verify(..., already_offline=True)` still returns `ok=True`, with no errors. Reproduced by `/private/tmp/cobra_p5c_review_build_attack.py`; both baseline and altered folder passed. The build record can therefore openly identify a different source from the reviewed snapshot without refusal. Since creation snapshots current sources without checking which sources built the existing binary, a stale binary's recorded source mismatch is also missed. This falls within the agreed right-code check; it does not require detecting a consistent rewrite of a whole folder. | Parse the named build-record entries. Require its `miq_driver.cpp`, `build.sh` and `acquire.py` hashes to equal the corresponding current/saved source hashes, its acquisition hash to equal the saved acquisition record's hash, and its named program hash to equal the binary in use. Refuse missing or mismatched entries. Add a passing-baseline, refreshed-manifest regression for a changed build source hash; make the temporary stand-in fixture supply an honest complete build record. No new cryptographic build proof is requested. |
+
+**Non-blocking points**
+
+| Point | Finding |
+|---|---|
+| Private-data limit | I did not open private geometry, any forbidden input, or any folder whose name contains `roof`. Consequently I cannot independently check the Results section's roof counts, timings, diagnostics, private planar check, helper rebuild or verification claim. I reviewed the shared code that computes those results: both plans use the same driver, settings, corner mapping, assessment and verifier; the plan selects different references and case IDs. Equality of the private folder's saved code with this reviewed code remains dependent on the implementer's verification claim, because inspecting that folder is forbidden. |
+| Driver and numerical path | The driver follows the frozen helper sequence, uses the first two field vectors unchanged, rejects collinear inputs, calls the specified overload with the exact fixed arguments, and writes UV/FUV directly. The dependency source confirms FUV comes from the cut mesh. The finite-area guard precedes both counting functions. No numerical defect found in this path. |
+| Seam-edge reporting | `_helper_summary` at `Cobra/scripts/increment14_p5c.py:206` reports `seam_flags`, a count of non-zero face-edge entries. It does not report the distinct seam-edge count promised among the supplementary measures. For public C_T6, these are 310 entries and 223 distinct edges. The existing name is accurate; adding the distinct count would complete that diagnostic. This does not affect `seam_failures`, map assessment or the route decision. |
+| Public independent calculation | `/private/tmp/cobra_p5c_review_counts.py` uses its own signed-area and edge/quarter-turn calculations, without importing either counting implementation. Checked all ten maps, including cut-map case C_T6. Largest best seam residual was 2.665e-15. Gradient percentiles were independently recomputed as well. |
+| Scope and boundaries | Class B review only. No dependency fetched, installed or rebuilt; no network use; no repository file modified and no commit. The broader suite was not rerun because the requested focused tests and public replays passed, and the identified gap needs a new targeted regression rather than a broad numerical rerun. P5a/P5b remain not passed. |
+
+**Commands run**
+
+From `Cobra/`, `PY` below means `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Every test, verifier and independent evidence script used `PYTHONDONTWRITEBYTECODE=1`. Pytest's cache provider was disabled to avoid repository writes.
+
+| Command | Result |
+|---|---|
+| `$PY -m pytest -p no:cacheprovider tests/test_increment14_p5c.py -q` | 50 passed in 105.77 s; no skips. |
+| `$PY -m pytest -p no:cacheprovider tests/test_increment12_p5a.py -k 'exit_12 or integration or marker or functions_that' -q` | 24 passed, 94 deselected in 108.95 s. |
+| `$PY scripts/increment14_p5c.py --verify runs/increment14_p5c_20261031 --already-offline --replay` | VERIFY PASS; 10 cases, planar passed, 10 replayed. Offline option use was printed. |
+| `$PY scripts/increment13_p5b.py --verify runs/increment13_p5b_20261031d` | VERIFY PASS. |
+| `$PY /private/tmp/cobra_p5c_review_counts.py` | All independent public counts and gradient percentiles agree; 20/20 P5b finals identical; promoted dependency files and actual build source hashes agree with records. |
+| `$PY /private/tmp/cobra_p5c_review_build_attack.py` | Baseline passes; changed build-source hash incorrectly passes, reproducing R1. Temporary copy removed automatically. |
+| Read-only inspection using `git status --short`, `git diff`, `cat`, `sed`, `rg`, `nl`, `wc` and `ls`; inline public C_T6 seam-edge calculation | Reviewed agreements, architecture/protocol/task context, draft 3 and Results, all scoped code/tests, acquisition/build records and relevant local dependency source. Repository status unchanged at the end. |
+
+
+## 2026-10-31 — Increment 14 / P5c implementation review 2
+
+**PASS — R1 is repaired. No required changes. Private roof numbers cannot be checked by me.**
+
+This is the bounded Class B implementation checkpoint, not a positive result for the route. The Results section still reports failure of the stated target and returns the route to the user. P5a and P5b remain not passed.
+
+| Exit criterion | Verdict | Evidence and limits |
+|---|---|---|
+| 1. Part 0; P5b repeat; suite | Earlier checks remain closed | Repair did not touch these checks. The implementer's full-suite result is 721 passed; I did not independently rerun it. The focused suite passed all 59 tests in 129.02 s. No finding justified the roughly 26-minute full rerun. |
+| 2. Acquisition and build; R1 | PASS for the repair | `build_record_problems` checks all three requested source hashes, the acquisition hash and the program hash. Verification also checks saved/current sources, saved/current acquisition records and the actual binary against the plan. Together these connect the named build hashes to both the saved files and code in use. Creation applies the same check before making the output folder or reading reference inputs. No fetch or rebuild was performed. Earlier acquisition-history limits remain. |
+| 3. Planar gate | Closed; public recheck passes | The repaired public folder verifies with `planar_passed=True`. Both planar runs' seven numerical output files are byte-identical to the earlier folder. No planar or numerical-path change appears in the saved harness comparison. |
+| 4. Attempts; verification; attacks | PASS for public and repair scope | Public verification passes and replays all ten completed cases. The earlier R1 attack, applied to the new folder with only the build-record manifest entry refreshed, now fails solely because the `miq_driver.cpp` source hash differs. Private runs were not inspected or verified. |
+| 5. Results and interpretation | Consistent with checked public evidence; private claims unverified | All 70 primary public map/helper outputs, seven probe outputs and 14 planar outputs match the earlier folder byte for byte: 91/91. Earlier public counts and gradient conclusions remain closed. The repeated computation is labelled as such. The claim of 84 unchanged planned-case files across both public and private runs cannot be fully checked: I confirmed the public 70, not the private 14. Private counts, timings, diagnostics and replay remain implementer claims. |
+| 6. Independent checkpoint | PASS, bounded | Required change R1 is closed. No new false pass or false refusal was found within the agreed wrong-code, wrong-input and fold/seam-count scope. This verdict does not authorize another experiment, meshing or solver work. |
+
+### Required changes
+
+| Item | Finding |
+|---|---|
+| None | No blocking defect found. |
+
+### Non-blocking points
+
+| Point | Finding and suggested follow-up |
+|---|---|
+| Creation regression tests a different mismatch than its name suggests | At `Cobra/tests/test_increment14_p5c.py:414–419`, appending a zero hash for `miq_driver.cpp` puts it after `program:`. The parser therefore treats it as a replacement program digest. I reproduced that the only error is `the build record names a different program, or none`. The test would still pass if creation stopped checking source hashes but retained its program-hash check. Replace the existing source-entry digest in place and assert the source-specific error. This is a coverage weakness, not a current implementation failure: I independently replaced the real record's source digest in a temporary copy, called `create` with reference reads/child launches set to fail if reached, and confirmed a source-specific refusal with no output folder created. |
+| Other R1 regressions exercise their stated checks | The `clean` fixture verifies before alteration. The five parameterized attacks at test lines 392–404 replace the intended entry, refresh only the build-record manifest entry, and demand the relevant error. The missing-entry test removes `build.sh`; the real-record control passes. Independently, changing and removing each of the five required entries produced exactly its expected error, while the unchanged real record passed. |
+| Distinct seam edges: resolved | `_helper_summary` at `Cobra/scripts/increment14_p5c.py:206–214` converts flagged face edges to sorted vertex pairs and removes duplicates. The two-triangle regression correctly flags both sides of shared edge 0–2. An independent set-based calculation agrees for every public case; C_T6 has 310 flagged entries and 223 distinct edges. The summary is recomputed during verification. No change to seam-failure counting or map assessment was found. |
+| Private-data boundary | I did not open private geometry or private run data, including the excluded input and run folders. Roof numbers cannot be checked by me. Published aggregate statements in the plan were read as claims, not independently established facts. |
+| Review boundary | Saved old/new harness comparison shows only the build-record check, its creation guard, distinct-edge summary and its two call-site updates. Other saved source files are unchanged between the public folders. Earlier driver, statuses, map assessment, finite-area guard and public-count checks remain closed. No repository file was modified; no commit, network access, dependency installation, fetch or build occurred. |
+
+### Commands run
+
+All Python commands ran from `/Users/apple/Desktop/DEV/maxwell/Cobra/` with `PYTHONDONTWRITEBYTECODE=1`. `$PY` means `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Inline scripts used only public files, synthetic arrays and temporary copies outside the repository.
+
+| Command | Result |
+|---|---|
+| `$PY -m pytest -p no:cacheprovider tests/test_increment14_p5c.py -q` | Exit 0; 59 passed in 129.02 s, no skips. |
+| `$PY scripts/increment14_p5c.py --verify runs/increment14_p5c_20261031b --already-offline --replay` | Exit 0; VERIFY PASS, ten cases, planar passed, ten replayed. Offline option use was printed. |
+| `$PY - <<'PY'` — earlier R1 reproduction adapted to the new public folder | Copied only `runs/increment14_p5c_20261031b` to a temporary `public` folder; baseline `verify(..., already_offline=True)` passed. Replaced the single driver-source digest in `build_record.txt` with 64 zeros; refreshed only `manifest['files']['build_record.txt']`. Verification returned `ok=False` with exactly the source-hash error. Temporary copy removed automatically. |
+| `$PY - <<'PY'` — byte comparison and saved-source diff | Compared matching relative file sets for `uv.txt`, `fuv.txt`, `mmatch.txt`, `singular.txt`, `seams.txt`, `pd1c.txt`, `pd2c.txt` under the two named public folders using `read_bytes()`. All 91 files identical. Printed the saved harness diff; separately checked the other four saved sources are unchanged. |
+| `$PY - <<'PY'` — parser and creation controls | Unchanged real record passed. Changed and removed each of three source entries, acquisition digest and program digest: ten expected refusals. Source-only creation mismatch refused before reference access, child launch or output creation. Also reproduced the checked-in creation-test coverage weakness described above. |
+| `$PY - <<'PY'` — independent distinct-edge check | For all ten public cases, read public reference F and saved seam flags; inserted sorted endpoints of flagged edges into a Python set. Every saved `seam_edges` value agrees. |
+| Read-only `cat`, `sed`, `nl`, `rg`, `tail`, `git status --short`, `git diff`, `shasum -a 256` | Read repository agreements, architecture, protocol, tasks, handoff, frozen plan including Repair round 1, last review-log entry, scoped code/tests and public build record. Repository status unchanged. `git diff --check` also reported existing trailing whitespace in unrelated `.claude/settings.json:10`; no change made. |
+
+Reviewed SHA-256 values:
+
+- Plan: `d4f06da9f23447bab84546b98a126c7cbeb71b89d51496c2c044c1c0e11252e2`
+- Harness: `51bb99d72ec2b0130d88be2851cd9c51fd07b9c43c8babd8abff09f8bfa44447`
+- Focused tests: `532e373755660ec1c03f0478c873d6fdcdcb6dc8a262a286cd857937840fb0c7`
