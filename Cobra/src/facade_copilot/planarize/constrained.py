@@ -82,6 +82,8 @@ class ConstrainedConfig:
     restoration_patience: int = 10
     blocking_limit: bool = False            # P1b: stop the step where the first limit outside the working
                                             # set would reach its bound (INCREMENT_10B, "(b)")
+    pin_near_bound_only: bool = False       # Increment 15 (opt-in): only a limit already near its bound
+                                            # (g < active_margin) may join the working set pinned at its bound
 
 
 @dataclass
@@ -567,7 +569,11 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
                 W.discard(min(free_mu)[1])
                 continue
             pred = g + Gf @ dx
-            viol = [i for i in np.flatnonzero((pred < -1e-10) & held_now) if i not in W]
+            mask = (pred < -1e-10) & held_now
+            if cfg.pin_near_bound_only:
+                # a far limit the step would break is left to the line search, which keeps every held limit
+                mask &= g < cfg.active_margin
+            viol = [i for i in np.flatnonzero(mask) if i not in W]
             if not viol:
                 break
             W.add(int(min(viol, key=lambda i: pred[i])))     # the limit this step would break most

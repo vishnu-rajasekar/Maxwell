@@ -72,7 +72,8 @@ SYN_CFG = dict(edge_min=0.5, edge_max=1.5, angle_min_deg=30.0, departure_max=0.0
 RETIRED_SETTINGS = {"max_target_halvings": "unused since P0 repair round 3; removed in P1 repair round 1"}
 # settings added to ConstrainedConfig after the comparison ran, with the value that reproduces P1;
 # a record without them is accepted only when the frozen plan expects exactly that value
-ADDED_SETTINGS = {"blocking_limit": False}         # P1b (INCREMENT_10B); False is P1's step, bit-identical
+ADDED_SETTINGS = {"blocking_limit": False,         # P1b (INCREMENT_10B); False is P1's step, bit-identical
+                  "pin_near_bound_only": False}   # Increment 15; False is the earlier step, bit-identical
 
 
 def _cfg(obj):
