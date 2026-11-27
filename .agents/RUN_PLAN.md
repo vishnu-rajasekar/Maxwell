@@ -101,6 +101,49 @@ boundary; that is expected. In P5a, keep these drivers in the repo
   with fewer/better-placed singular points), plus handling of cut edge
   pieces. This goes into the P5a specification.
 
+## User decisions (2026-11-25)
+
+- **Goal (user):** complete three milestones with Codex reviews at major and
+  minor checkpoints: (1) the rotated-grid torus benchmark, to a verdict;
+  (2) a supplied-grid demo in Rhino, checked on one held-out surface;
+  (3) alternative grids: qualify QuadWild (or a published fallback) on an
+  open patch and a closed surface, and connect guide strokes and automatic
+  generation to the same verification and preview workflow. "Ask if you have
+  questions and don't assume if you are uncertain."
+- The benchmark is the user's `Cobra/ROTATED_TORUS_BENCHMARK.md`; the
+  research report is `reports/Cobra torus and guide qualification.md`
+  (sources in `research_notes/Cobra torus and guide qualification/`).
+- **Rhino demo:** the user will let Claude drive Rhino through its MCP server
+  (needs `mcp__rhino__*` allowed in `.claude/settings.json`; the deny list
+  currently blocks all `mcp__*` tools, and Claude cannot edit that file).
+- **QuadWild:** download and build the Gurobi-free fork `quadwild-bimdf`
+  (pinned release), isolated under `Cobra/runs/_tools/`, evaluation only.
+  The sandbox has no network, so the user runs the download script.
+- **Commits:** commit each passed milestone on `cobra-into-maxwell` (and a
+  record commit if one stops without passing); never push; no AI attribution.
+- Codex has a usage limit; on 2026-11-25 it reset at 00:27. Reviews are
+  combined where possible (plan readiness with the first checkpoint).
+
+## User decisions (2026-11-27)
+
+- **T1 torus benchmark:** after Codex review A4 (the third and last repair
+  round under the 2026-10-25 rule), the user allowed **one more repair round
+  limited to A4's four blocking items** (near-parallel edge distance; solver
+  work after the deadline; supervisor timing; supervisor crash recovery), then
+  Codex re-review; if it passes, the blind run and its results review.
+- Commit once the milestone's outcome is clear (one commit), not before.
+- After Codex review A5 (still failing in finer cases), the user chose a
+  **structural fix round** for A5's three open items: exact rational
+  arithmetic for any contact test too close to call in double precision; one
+  deadline guard around every projection, row build, sparse solve and
+  callback, caught once; the supervisor's deadline armed before any ledger
+  write, and completion recorded by a marker written after publication.
+- After Codex review A6 (three finer cases), the user chose: **fix those three
+  (exact rational trim, guards at every operation entry with one catch
+  through the return, reset SIGALRM in the case process), one Codex review,
+  then run the blind benchmark whatever that review says**, disclosing any
+  remaining findings beside the results; Codex still reviews the results.
+
 ## Order
 
 | Step | Milestone | Status |
@@ -112,6 +155,7 @@ boundary; that is expected. In P5a, keep these drivers in the repo
 | P5a | Conjugate field to quad mesh on the roof (moved forward, user 2026-10-28); libigl/Directional evaluation | spec FROZEN (draft 6, Amendments 1–2 accepted); first run 2026-10-30 failed exit criterion 1 through a clean-up defect; repair round 1 reran public (`..b`): criterion 1 met, no case SOLVED (flat quads, flipped triangles), roof still folds. Codex implementation review 2: REPAIR REQUIRED (6 findings). User approved one final repair round and, after this checkpoint, a new reviewed field-to-mesh plan (triangles valid during the solve; a different fold-free route on the roof). Repair round 2 done, evidence `Cobra/runs/increment12_p5a_20261030c`. **Codex implementation review 3 (final): REPAIR REQUIRED. STOPPED 2026-10-31 under the user's final-round rule.** Checkpoint not passed; committed as a record at the user's request (`78b8fd3`). The numbers were confirmed, the verifier still has false passes |
 | P5b | Keep the whole mesh valid during the solve (user's choice 2026-10-30, "continue" 2026-10-31; P5a's failed checkpoint stands) | spec FROZEN (draft 2, `Cobra/INCREMENT_13_P5B_WHOLE_MESH_AND_ROOF_ROUTE.md`; Codex readiness review 2 READY, 2026-10-31); STOPPED 2026-10-31, checkpoint NOT PASSED: Codex implementation review 3 found one false pass left in a check shared with P5a (exit 12 reason against kept functions), after the last allowed repair round. **The user closed it on 2026-10-31: committed as not passed, the false pass stays as a known gap, and fixing it is the required first step of P5c.** Evidence `Cobra/runs/increment13_p5b_20261031c`: exit criteria 2 and 3 met, baseline byte-identical, W_K_T2 SOLVED, no flips, K_T4/C_T4 worse |
 | P5c | Another fold-free route on the roof (libigl MIQ, evaluation only; split out of P5b) | **In progress.** `Cobra/INCREMENT_14_P5C_MIQ_ROOF_ROUTE.md`, draft 3, FROZEN (Codex readiness review 3 READY, 2026-10-31). Source read first (fetched to the session scratchpad on 2026-10-31 under the user's 2026-10-28 approval). Exit 12 false pass fixed; P5b repeated with 20/20 finals byte-identical. Run 2026-10-31: planar check passed, ten public cases `FOLD_FREE`, **both roof cases `SEAM_ERROR`, not fold-free** (16 and 18 bad triangles of 13,158, against P5a's 25 and 55; one seam failure each; almost all at singular vertices). Implementation review 1: REPAIR REQUIRED (one checker gap, public numbers reproduced); repair round 1 done, evidence `Cobra/runs/increment14_p5c_20261031b` and local `..roof_20261031b`. **Codex implementation review 2: PASS (2026-10-31); the route goes back to the user** (the checkpoint passed, the stated target was not met) |
+| T1 | Rotated-grid torus benchmark (`Cobra/INCREMENT_15_ROTATED_TORUS.md`, implements `Cobra/ROTATED_TORUS_BENCHMARK.md`) | **Done 2026-11-27: Codex checkpoint 3 PASS** (after two reporting repair rounds). Checkpoints 1–2 did not pass (reviews A–A7); the user ran the blind benchmark with A7's findings disclosed (they did not touch the run). Answer: 8/8 certified failures explained; 1 of 3 non-trivial known repairs recovered (B30, B45 missed only the 0.15h fit limit); 5 whole-surface rotations at 0.25h stay open. Evidence `runs/increment15_torus_20261127c` (+ `_visuals`, `_sensitivity.json`). Next: milestone 2, the supplied-grid Rhino demo |
 | P2 | Change the surface slightly, grid fixed; nearest friendly surface | draft spec INCREMENT_11; scratch prototype: bump fixture passes with the grid held; route 2 moves this roof 2.3–3.6 m (not useful here) |
 | P3 | Shared pilot: browser, Rhino panel, Grasshopper on one engine | — |
 | P3b | Cold-bent glass mode (screening) | — |

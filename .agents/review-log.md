@@ -5994,3 +5994,493 @@ Reviewed SHA-256 values:
 - Plan: `d4f06da9f23447bab84546b98a126c7cbeb71b89d51496c2c044c1c0e11252e2`
 - Harness: `51bb99d72ec2b0130d88be2851cd9c51fd07b9c43c8babd8abff09f8bfa44447`
 - Focused tests: `532e373755660ec1c03f0478c873d6fdcdcb6dc8a262a286cd857937840fb0c7`
+
+
+## 2026-11-26 — Increment 15 / T1 review A (readiness, checkpoint 1, checkpoint 2)
+
+- **(A) Readiness — NOT READY.** Draft 2 preserves the specified geometry, numerical limits, caps and labels. It leaves out required reporting and does not fully define what happens when Cobra and the independent verifier disagree.
+- **(B) Checkpoint 1 — REPAIR REQUIRED.** I reproduced the evidence for all 15 labels and five open cases. The verifier still misses a face piercing and accepts a mesh with pinched vertices as a manifold.
+- **(C) Checkpoint 2 — REPAIR REQUIRED.** The movement row, no-cap replay, frozen hashes and file-read checks passed. Cobra can claim a repair with inward winding, the solve deadline is checked late, and the runner can fail while recording a rejected result.
+
+The blind run remains unstarted. I did not run Cobra’s solver or obstruction check on any benchmark input. I wrote scratch files only under `/private/tmp`.
+
+### Required changes
+
+1. **A — Carry the full reporting contract into the plan.** The case report omits local scores for the three twisted patches, a comparison of the reflection pairs A15/A75 and A30/A60, and an explicit worst cap excess. Add these to the required output, including a definition of the affected patch and a requirement to explain any observed pair asymmetry. Correct the example command to show `--freeze ... --fixtures ...` followed by `--run ...`. [Plan, line 229](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:229) · [Specification, line 29](/Users/apple/Desktop/DEV/maxwell/Cobra/ROTATED_TORUS_BENCHMARK.md:29)
+
+2. **B — Check for intersections beyond shared vertices and edges.** The verifier discards every pair of faces that shares any vertex. Two convex planar quads sharing only vertex 0 passed the contact check even though a nonshared edge pierced the other quad at `(1, 1, 0)`. Keep the centroid search. For faces with shared indices, allow the shared vertex or edge itself and test for intersections beyond it. Add the piercing case alongside the test for allowed shared contact. [Verifier, line 312](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:312) · [Plan, line 81](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:81)
+
+3. **B — Check that the faces around each vertex form one closed ring.** I pinched a subdivided cube at two pairs of vertices. It passed every implemented topology check with Euler characteristic zero, even though each pinched vertex had two separate rings of incident faces. Check for one ring per vertex and add the pinched mesh as a regression test. [Verifier, line 105](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:105)
+
+4. **B — Finish the layout record and listed verifier tests.** The recorded crossing-angle distribution uses only corner 0, although measure 11 calls for every corner. Use all four corners. Add the flat-panel-against-plane fit test required by criterion 1.7. The current aligned-torus test covers a different case. [Verifier, line 461](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:461) · [Plan, line 153](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:153)
+
+5. **A/C — Define what Cobra’s status certifies and enforce outward winding.** On a synthetic closed torus with all faces reversed, Cobra returned `repair_found` at step zero. Its shape check uses the starting winding, and the runner exports the original face order. Check outward winding on the returned geometry with the faces that will be exported. State explicitly that Cobra’s eight-subdivision fit check is one-way and that the benchmark verdict requires the independent two-way check. A synthetic quarter torus showed the distinction: it returned `repair_found` with panel-to-torus fit `0.1232h` and reverse fit `9.6331h`. [Assessment, line 59](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/assess.py:59) · [Runner, line 184](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:184) · [Plan, line 180](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:180)
+
+6. **C — Enforce the 300 s solve budget before accepting a result.** The callback runs after an accepted step and after that step has been judged. With a zero budget, the aligned synthetic seed returned `repair_found`. With a 1 ms budget, a warped synthetic case took about 95 ms and completed one step before cancellation. The parent’s hard timeout worked in a separate synthetic subprocess test. Check the solve deadline before starting more work and before retaining an iterate. If a native call can block across the deadline, enforce the solve budget at the process boundary and retain only results completed in time. Keep 360 s as the outer case watchdog. [Assessment, line 95](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/assess.py:95) · [Solver, line 635](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:635)
+
+7. **C — Make the runner record failed checks and use verified evidence in its classification.** I supplied a synthetic result with a reordered face list. The verifier rejected it, then the summary raised `KeyError('flatness')`, which would prevent sealing. Record unavailable measurements and preserve the failed topology verdict. The classifier also leaves an open case open when its saved geometry independently passes but Cobra says `no_repair_found`. Record that as a verified repair and retain Cobra’s original status. Require an independently validated certificate before awarding a certified rejection. Add synthetic tests for all three cases. [Runner, line 244](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:244) · [Runner, line 262](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:262)
+
+8. **C — Close criterion 2.2 as written and freeze the repaired run inputs.** The timing record covers 1,040 panels. Criterion 2.2 calls for 1,024. Record timing on a non-benchmark 1,024-panel closed torus, then regenerate the fixture evidence affected by the verifier fixes and freeze a new plan with the updated hashes. [Plan, line 219](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:219) · [Timing record](/Users/apple/Desktop/DEV/maxwell/Cobra/runs/increment15_timing_20261125a/timing.json)
+
+### Non-blocking points
+
+- The certificate is sound. Moving either end of a diagonal by at most \(d\) increases its length by at most \(2d\). Each original corner must then be within \(d+\varepsilon(D_0+2d)\) of the repaired plane. The smallest possible RMS distance is \(\sigma_{\min}/2\). Both implementations add the specified \(10^{-8}h\) guard and apply a strict comparison. The independently recomputed fixture face IDs matched the verifier and saved labels for all 20 cases. The two implementations also matched on 12 synthetic comparisons.
+- The centroid search radii are sufficient. A triangle lies inside the sphere centred at its centroid with radius equal to the farthest corner. The nearest centroid supplies an upper bound on the nearest triangle distance. All 512 exhaustive closest-point comparisons matched the filtered search. The reproduced contact miss occurs after candidate selection.
+- The cap Jacobian passed finite differences. With `limit_slack=1e-6`, the inset bounds accepted movement to `0.9999905 × cap`. All three uncapped P1c replays reproduced both saved OBJ files byte for byte.
+- At the observed rate of 20–21 s per iteration, 300 s buys roughly 14–15 iterations. Both timing probes stopped earlier with “no acceptable step,” so the evidence cannot establish whether the loose benchmark cases will exhaust the clock. The specification calls for a budgeted attempt. Report elapsed solve time, iterations, stop reason, the best saved geometry and the limits it missed. A budget-limited miss on a witnessed case is a search failure. An open case with neither a verified repair nor a certificate stays open.
+
+### Commands and results
+
+`$PY` denotes `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python commands ran from `Cobra/` with bytecode writes disabled.
+
+| Command or check | Result |
+|---|---|
+| `git status --short`, scoped `git diff` and `git diff --check` | Reviewed the movement-cap diff. Whitespace check passed. |
+| `PYTHONPATH=src $PY -m pytest -c /private/tmp/i15.ini --rootdir . --confcutdir . -p no:cacheprovider tests/test_increment15_verify.py tests/test_increment15_cobra.py tests/test_increment15_runner.py` | **38 passed** in 106.26 s. The full-suite result of 759 passes is from the implementation record. |
+| `$PY /private/tmp/i15_review_probe.py fixtures` | Checked fixture manifests, recomputed all 20 case records, and verified the frozen plan hash, 56 source hashes, 20 caps and empty attempt ledger. |
+| `$PY /private/tmp/i15_review_probe.py synthetic` and the planar-piercing probe | Ordinary violations were rejected. Reproduced the piercing miss, inward repair claim and late deadline. Closest-point and certificate comparisons matched. |
+| `$PY /private/tmp/i15_review_edges.py` | Reproduced the pinched topology pass, one-way fit gap, summary crash and missed verified open-case repair. Confirmed the parent timeout on a synthetic subprocess. |
+| `$PY scripts/increment15_fixtures.py --out <scratch>` and `$PY /private/tmp/i15_review_exports.py` | Regenerated all fixtures. Only the `.3dm` differed in bytes. Reopened 13 meshes and their outlines in each of three exports. Maximum outline coordinate error was `7.11e-15 m`. Inspected the saved PNG. |
+| `PYTHONPATH=src $PY scripts/increment15_reconcile.py --fixtures runs/increment15_fixtures_20261125a --out <scratch>` | Historical values reproduced. JSON and Markdown matched the saved evidence byte for byte. |
+| `PYTHONPATH=src $PY scripts/increment15_p1c_replay.py --out <scratch>` | All three saved seeds and finals matched byte for byte. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-26 — Increment 15 / T1 review A2 (re-review after repair round 1)
+
+- **(A) Readiness — NOT READY.** Draft 3 adds the requested reporting, but the case table leaves out what happens when an attempt times out and the independent certificate still proves infeasibility. The contact rule also needs to cover coplanar overlap.
+- **(B) Checkpoint 1 — REPAIR REQUIRED.** All ten inputs and three witnesses passed the current checks, and all 15 labels and five open cases reproduced. The verifier still accepts two kinds of invalid face contact. Criteria 1.1 and 1.3–1.7 have supporting evidence. The fixtures pass 1.2 under the current verifier, but the verifier needs repair. The post-repair canonical result for 1.8 was absent from the plan when I checked.
+- **(C) Checkpoint 2 — REPAIR REQUIRED.** All 52 focused tests passed. The 1,024-panel timing record and frozen plan satisfy 2.2 and 2.3 for this snapshot. Criterion 2.1 remains open because a late result can still qualify, and the runner has gaps in when it reads metadata and what it reports.
+
+The blind run remains unstarted. No benchmark input went through Cobra’s solver, assessment or obstruction check. I made no repository edits. I wrote the review probes and generated evidence under `/private/tmp`. One Matplotlib import created an automatic cache in the system temporary directory.
+
+### Status of review A's required changes
+
+| # | Required change | Status and evidence |
+|---|---|---|
+| 1 | Reporting contract and example command | **Closed in the plan.** Part 3 defines local scores, reflection pairs and worst cap excess. It shows the freeze, run and verify commands in order. The implementation still has the reporting gaps below. |
+| 2 | Intersections beyond a shared vertex or edge | **Open.** The original pierce at `(1, 1, 0)` is now rejected. A coplanar overlap and an intersection along a shared diagonal both pass. |
+| 3 | One closed ring around each vertex | **Closed.** The pinched Euler-zero cube fails. Valid quad cubes at four subdivision levels have no reported pinches. All ten inputs and three witnesses have no reported pinches. |
+| 4 | All four crossing angles and flat-plane fit test | **Closed.** The layout calculation uses all four corners. The crossing-angle and two-way flat-plane tests passed. |
+| 5 | Outward winding and the scope of Cobra’s claim | **Closed.** The reversed synthetic torus returned `no_repair_found`. The quarter torus still illustrates the documented one-way limit. Cobra claimed a repair at `0.1232h` forward fit, while reverse fit was `9.6331h`. |
+| 6 | Enforce the solve deadline before accepting a result | **Open.** The zero-budget aligned case and the 1 ms warped case both stopped with zero iterations and no repair claim. A seed that entered its acceptance check before the deadline still qualified when that check finished after it. |
+| 7 | Record topology refusal and classify from independent evidence | **Closed for the three reported scenarios.** Reordered faces sealed and reverified with unavailable measurements. An independently passing open case received credit even when Cobra made no repair claim. `ruled_out` without an independent certificate received no certified rejection. The timeout path still drops the certificate. |
+| 8 | Record 1,024-panel timing and freeze fresh evidence | **Closed for this snapshot.** I reconstructed the separate closed 1,024-panel timing lattice. The saved solves took 157.7 s and 161.3 s. The frozen plan hash, 56 source hashes, 20 caps, input hashes and three patch hashes matched. The attempt ledger and cases folder were empty. |
+
+### Required changes
+
+1. **Reject overlap beyond the actual shared boundary.** Two outward, convex quads in the plane `x = 8` share only `(8, 0, 0)`. One lies partly inside the other, yet both pass the shape and winding checks and `contacts()` reports no contact. A second pair shares two opposite corners and intersects along the diagonal between them. That pair also passes because the checker treats the diagonal as a shared edge. Keep the centroid filter. Add a coplanar overlap check, and exempt a segment only when it is an indexed edge in both faces. Add both regressions and rebuild the fixture evidence. [Verifier contact tests](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:307) · [Shared-boundary handling](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:387) · [Plan contact rule](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:83)
+
+2. **Apply the deadline through acceptance and stop further solve work once it expires.** With a controlled clock, seed acceptance started before the deadline and returned after it. The solver reported `converged`, `qualifying=True`, and zero iterations. In a second probe, the first sparse least-squares call crossed the deadline and the solver still started another. Check after acceptance and before saving a qualifying result or changing the retained iterate. Stop before further solver stages once time expires. Enforce the 300 s limit at a process boundary for native calls that block, and keep 360 s as the outer case watchdog. Preserve the count of retained iterations on timeout. The probes that stopped before retaining a step and after retaining one step correctly reported zero and one. [Solver acceptance](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:622) · [Step retention](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:694) · [Case watchdog](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:218)
+
+3. **Check attempt completion before opening labels or patch files.** On a synthetic frozen folder with an empty ledger, `seal()` opened both files and wrote a manifest. `verify()` on that folder identified the missing attempts but still opened the saved labels and patch file. The normal `run_all()` path orders these reads correctly. Add the same completion guard to `seal()` and make `verify()` return before those reads when the ledger is incomplete or the frozen plan hash fails. Keep the existing checks that reject changed label and layout files. [Sealing](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:399) · [Saved-run verification](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:560)
+
+4. **Keep the independent certificate when Cobra has no result.** A synthetic lifted-corner grid at a 1 mm cap had four independently certified obstructing faces. Its timeout summary omitted the certificate and said “no verdict on an infeasible case,” even though `classify()` has a branch for a timeout with a valid certificate. Recompute the input certificate for every case after the attempts, save its face IDs and margin, and pass it to the classifier even when Cobra returns no geometry. Add timeout and error rows to the plan table and retain the attempt outcome alongside the independent verdict. [Certificate and classification](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:278) · [Timeout summary](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:365) · [Plan classification table](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:283)
+
+5. **Report the scores over the patch defined in the plan.** The face set and `5H` surface region match the plan. Movement uses only the originally twisted vertices. In a synthetic patch, moving an untwisted corner of a selected face by `0.05 m` still produced zero local movement. Measure over all vertices of the selected faces. Keep the local fit values at each density, their peak locations and distances in metres and `h`, and include short edges in local panel validity. The current fields retain only one normalized maximum per fit direction and omit short edges. [Local scores](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:263) · [Plan patch reporting](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:262)
+
+6. **Flag reflection pairs whose independent outcomes differ.** A synthetic pair had identical Cobra claims, movement and fit. One side was a verified repair and the other a false repair. The pair record stored both classifications but set `asymmetric` to false. Include the independent classifications and attempt outcomes in the status comparison, and show the differing statuses in the pair table. [Pair comparison](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:375) · [Pair table](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:460)
+
+### Non-blocking points
+
+- The three uncapped P1c replays reproduced both OBJ files byte for byte. Stop reasons and iteration counts also matched at 31, 5 and 13.
+- `verify()` recomputed the local scores, cap excess and reflection pairs on synthetic saved results. Changing those fields and refreshing the manifest hash still produced verification errors. The fixture patch lists independently matched 45 twisted vertices and 60 affected faces per B layout, with a surface reach of `3.927 m`.
+- The 1,024-panel timing probe supports about 20 s per iteration on that separate lattice. Both solves stopped before the deadline, so the record gives no direct evidence about behaviour at 300 s.
+- I did not rerun the canonical suite. The plan still recorded the earlier 759-pass run and the post-repair focused run. Refresh the frozen source hashes after the required repairs.
+
+### Commands and results
+
+`$PY` is `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python checks ran from `Cobra/` with bytecode writes disabled.
+
+| Command or check | Result |
+|---|---|
+| Read-only `cat`, `sed`, `nl`, `rg`, `git status --short`, scoped `git diff` and `git diff --check` | Reviewed the specification, plan, prior verdict, solver diff, scripts and evidence. The scoped whitespace check passed. |
+| `PYTHONPATH=src $PY -m pytest -c /private/tmp/i15.ini --rootdir . --confcutdir . -p no:cacheprovider tests/test_increment15_verify.py tests/test_increment15_cobra.py tests/test_increment15_runner.py` | **52 passed in 120.77 s.** Includes reordered faces, claim and certificate classification, and synthetic child file-read checks. |
+| `$PY /private/tmp/i15_a2_review_probe.py fixtures` | Recomputed all 20 certificate records and feasible checks. Verified both fixture manifests and the frozen plan. |
+| `$PY scripts/increment15_fixtures.py --out <scratch>` and `--compare` against `20261126a` | All ten inputs and three witnesses passed. All labels and open cases confirmed. Only the `.3dm` differed in bytes. |
+| `$PY /private/tmp/i15_a2_review_exports.py` | Reopened both saved Rhino exports. Checked 13 meshes per export, outlines and obstruction face counts. Largest outline error was `7.11 × 10⁻¹⁵ m`. |
+| `$PY scripts/increment15_reconcile.py --fixtures runs/increment15_fixtures_20261126a --out <scratch>` and `cmp` | Historical values and scale invariance reproduced. JSON and Markdown matched the saved files byte for byte. |
+| `$PY scripts/increment15_p1c_replay.py --out <scratch>` | All three uncapped replays matched their saved seed and final meshes, stop reasons and iteration counts. |
+| `$PY /private/tmp/i15_review_probe.py synthetic`, `$PY /private/tmp/i15_a2_adversarial.py`, `$PY /private/tmp/i15_a2_details.py` and inline synthetic probes | Confirmed the original repairs and reproduced the remaining contact, deadline, premature-read, certificate and reporting defects. Confirmed metadata hash rejection and saved-field recomputation. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-26 — Increment 15 / T1 review A3 (re-review after repair round 2)
+
+- **(A) Readiness — NOT READY.** Draft 4 covers the requested reporting. It still allows solve work beyond the specified 300 s limit and can call a case open or uncertified even when the independent certificate settles it.
+- **(B) Checkpoint 1 — REPAIR REQUIRED.** All ten inputs and three witnesses passed their checks. All 15 labels and five open cases reproduced. Criterion 1.2 remains open because the verifier misses a near-contact covered by the plan. Criteria 1.1 and 1.3–1.7 have supporting evidence. The canonical suite had no final result for 1.8.
+- **(C) Checkpoint 2 — REPAIR REQUIRED.** All 61 focused tests passed, and the timing and frozen-plan evidence satisfy 2.2 and 2.3 for this snapshot. Criterion 2.1 remains open because of deadline and metadata handling. The blind run remains unstarted. The attempt ledger and case folder are empty.
+
+### Status of review A2's required changes
+
+| # | Required change | Status and evidence |
+|---|---|---|
+| 1 | Reject contact beyond the shared boundary | **Open.** The original coplanar overlap and shared diagonal now fail. A pair of outward convex quads still passes with an edge gap of `6 × 10⁻¹⁰ h` half an edge-length away from its shared corner. |
+| 2 | Apply the deadline through acceptance and stop further solve work | **Open.** Late seed acceptance returned `time limit`, zero steps and no qualifying result. A late sparse call was the last sparse solve started. Expiry after one retained step returned one history entry. Two other late paths reported one iteration with empty history and the wrong stop reason. |
+| 3 | Read labels and patch data after all attempts and validate their hashes | **Open.** Both entry points refused an empty ledger before opening metadata. `verify()` rejected a changed plan, and sealing rejected changed fixture labels and patch files. A changed plan still bypassed the guard in `seal()`. `verify()` parsed changed saved labels after detecting their hash mismatch. A second supervisor also sealed while the original supervisor was still waiting for its child. |
+| 4 | Keep the independent certificate after a timeout | **Closed.** A timed-out synthetic case saved four obstructing face IDs and the margin, retained the timeout, and recorded that the verifier ruled out the cap. The sealed run reverified. |
+| 5 | Score the full twisted patch | **Closed.** Moving untwisted corner 27 by `0.05 m` produced that local peak and the correct vertex ID. Each frozen B layout had 45 twisted corners, 60 affected faces, 77 corners in those faces and a `3.927 m` surface reach. The local record includes short edges and both fit directions at both base densities, with peak locations and distances in metres and `h`. |
+| 6 | Flag reflection pairs with different verified outcomes | **Closed.** Equal Cobra claims, movement and fit produced an asymmetry flag when only the independent repair verdict differed. The pair table showed both classifications. |
+
+### Required changes
+
+1. **Check edge proximity outside the allowed shared boundary.** I used two coplanar convex quads sharing only `(8, 0, 0)`. At `y = 0.5 m`, their edge gap was `6 × 10⁻¹⁰ m` with `h = 1 m`. Both passed shape and winding, and `contacts()` returned an empty list. The closest-points routine returns the shared corner, so the checker never examines the part farther along the edges. Test the segment portions outside the tolerance around the shared boundary, and add this pair as a regression. [Neighbour contact check](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:377) · [Plan contact rule](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:83)
+
+2. **Make the deadline take precedence over late solver exits.** When the first sparse solve crossed the deadline and returned a nonfinite result, the solver reported `singular step`, one iteration and zero history entries. When the last rejected line-search trial crossed the deadline, it reported `no acceptable step` with the same count mismatch. The final target evaluation also runs after expiry. Check the clock immediately after sparse calls and trial evaluation, before acting on their results. On expiry, return the retained state and use its saved diagnostics. The 360 s watchdog killed a blocking dummy child in my probe. That watchdog limits total case time. An in-flight call of unknown duration still exceeds the specified 300 s solve limit, so enforce the solve limit at a process boundary with the last in-budget iterate retained. [Sparse return](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:561) · [Trial exit and final evaluation](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:690) · [Benchmark budget](/Users/apple/Desktop/DEV/maxwell/Cobra/ROTATED_TORUS_BENCHMARK.md:55)
+
+3. **Validate the plan before sealing and stop on a label mismatch.** I removed two cases from a synthetic `plan.json` and left `plan.sha256` unchanged. `seal()` opened the expected outcomes and wrote a one-case seal. In a separate probe, I edited the saved labels and refreshed their manifest hash. `verify()` detected the mismatch with the frozen plan and still parsed the edited labels. Check the plan digest before using its case list. Hash the metadata bytes before decoding them, return immediately on mismatch, and use the checked bytes when parsing or copying. [Seal](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:435) · [Saved label validation](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:619) · [Saved label parsing](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:645)
+
+4. **Prevent a second supervisor from sealing during an active attempt.** I held a synthetic child open and invoked `run_all()` again on the same folder. The second invocation changed `running` to `interrupted` and opened the expected outcomes while the first invocation was still waiting. Hold a per-run lock through launches and sealing. Recover an interrupted attempt only once its child has exited. [Attempt recovery](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:197)
+
+5. **Use the independent certificate for completed attempts too.** With a rejected mesh, a valid independent certificate and Cobra saying `no_repair_found`, `classify()` returns `rejected without a certificate` for a labelled infeasible case and `still open` for an open case. The table has the same gap. Give a valid certificate a branch for every rejected mesh. Keep the Cobra outcome visible so a false repair claim or a missed obstruction remains visible alongside the certified verdict. [Classifier](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:313) · [Plan classification table](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:315)
+
+### Non-blocking points
+
+- The three uncapped P1c replays reproduced both saved OBJ files byte for byte. Stop reasons and iteration counts matched at 31, 5 and 13 steps. The separate 1,024-panel timing record showed 157.7 s and 161.3 s, about 20 s per reported iteration. Both stopped before 300 s.
+- `verify()` caught changes to local movement, cap excess and the reflection-pair flag after I refreshed the results manifest hash.
+- I made no repository edits and ran no benchmark input through Cobra’s solver, assessment or obstruction check. One Matplotlib import created an automatic cache in the system temporary directory. The Cobra whitespace check passed. The repository-wide check reported existing trailing whitespace in `.claude/settings.json`.
+
+### Commands and results
+
+`$PY` is `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python checks ran from `Cobra/` with bytecode writes disabled.
+
+| Command or check | Result |
+|---|---|
+| `git status --short`, `git diff --check`, `git diff --check -- Cobra`, and read-only file inspection | Reviewed the current plan, specification, prior verdicts, scripts and evidence. The scoped whitespace check passed. |
+| `PYTHONPATH=src $PY -m pytest -c /private/tmp/i15.ini --rootdir . --confcutdir . -p no:cacheprovider tests/test_increment15_verify.py tests/test_increment15_cobra.py tests/test_increment15_runner.py` | **61 passed in 124.95 s.** |
+| `$PY /private/tmp/i15_a3_fixtures.py fixtures` | Verified both 28-file fixture manifests and independently recomputed all 20 certificate records. Confirmed the frozen plan digest, 56 source hashes, 20 caps and empty ledger. |
+| `$PY scripts/increment15_fixtures.py --out <scratch>` and `--compare` against `20261126c` | All ten inputs and three witnesses passed. All labels and open cases reproduced. Only the `.3dm` differed in bytes. |
+| `$PY /private/tmp/i15_a3_exports.py` and preview inspection | Reopened all 13 meshes in each saved Rhino export and checked outlines and obstruction counts. Maximum outline error was `7.11 × 10⁻¹⁵ m`. The PNG showed all ten layouts. |
+| `$PY scripts/increment15_reconcile.py --fixtures runs/increment15_fixtures_20261126c --out <scratch>` and `cmp` | Historical values and scale invariance reproduced. JSON and Markdown matched the saved evidence byte for byte. |
+| `$PY scripts/increment15_p1c_replay.py --out <scratch>` | All three seeds and final meshes matched byte for byte. Stop reasons and counts matched. |
+| `$PY /private/tmp/i15_a3_attacks.py` and `$PY /private/tmp/i15_a3_supervisor.py` | Reran the six A2 probes and reproduced the new contact, deadline, metadata, concurrent sealing and classification failures above. |
+| `tail -n 14 <scratchpad>/suite_20261126b.log` | The implementer’s canonical run **had not finished** when checked. The log showed progress past 36% with no final pass/fail line. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-26 — Increment 15 / T1 review A4 (re-review after repair round 3)
+
+- **(A) Readiness — NOT READY for the blind run.** Draft 5 gives clear expected outcomes and a 300 s solve limit. The verifier can still pass a prohibited contact, and the runner can accept a result saved after the limit.
+- **(B) Checkpoint 1 — FAIL.** Criteria 1.1 and 1.3–1.8 have passing evidence. All ten inputs and all three witnesses passed, and all 15 labels and five open cases reproduced. Criterion 1.2 remains open because the contact check missed a constructed pair.
+- **(C) Checkpoint 2 — FAIL.** The timing record and frozen plan satisfy 2.2 and 2.3 for this snapshot. Criterion 2.1 remains open because of the deadline and interrupted-supervisor failures. The attempt ledger and case folder are empty.
+
+This was the last authorized repair round. The decision returns to the user before any blind run.
+
+### Status of review A3's required changes
+
+| # | Required change | Status and evidence |
+|---|---|---|
+| 1 | Catch the near-contact beyond a shared corner | **Closed for the A3 case.** The exact pair with a `6 × 10⁻¹⁰ h` gap half a metre from the shared corner was caught. The clear-angle controls and all 13 fixture meshes passed. A separate skew-edge case still fails the contact contract. |
+| 2 | Give the deadline precedence and stop in-flight solve work | **Open.** The late nonfinite sparse result and the trial that crossed the deadline now return `time limit` with zero kept steps and no extra evaluation on those paths. A stopped child was rebuilt from its checkpoint, which uses Cobra’s `status_from` and `end_checks`. An interrupted save preserved the previous checkpoint byte for byte. Other solver paths still start work after expiry, and the supervisor accepted a late result. |
+| 3 | Check the frozen plan and saved metadata before use | **Closed.** Removing cases without changing `plan.sha256` stopped sealing before any labels were opened. Edited saved labels were rejected even after their manifest hash was refreshed. Sealing and verification hash the label and patch bytes before parsing them. |
+| 4 | Prevent a second supervisor from sealing while a child is live | **Open.** The lock refused a second supervisor, and recovery refused a live child with a recorded PID. When the first supervisor failed after spawning the child and before saving its PID, recovery marked the attempt `interrupted` while that child was still running. |
+| 5 | Use the independent certificate for completed attempts | **Closed.** A rejected mesh with a valid certificate and Cobra reporting `no_repair_found` was classified as certified infeasible for both labelled and open cases. The classification table agrees with the code for those cases and the separate contradiction rule. |
+
+### Required changes
+
+1. **Detect the closest points of nearly parallel edges.** Two flat, convex, outward quads with no shared vertex passed `contacts()`. Their one-metre edges came within `5 × 10⁻¹⁰ h` at their midpoints, below the `10⁻⁹ h` tolerance. The routine reported `4.03 × 10⁻⁹ h` because subtracting two nearly equal dot-product terms rounded the denominator to zero. Compute the interior closest-point candidate using cross products and compare it with endpoint-to-segment distances. Add this pair as a regression. [Segment distance](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:292)
+
+2. **Check expiry before starting another solver evaluation and before returning.** In a controlled-clock probe, the initial target projection crossed the deadline and the solver then started building constraint rows. A qualifying seed whose checkpoint write crossed the deadline still returned `converged` after making two more projection calls. Check expiry between projection and evaluation, after callbacks, and before final diagnostics. Reuse the kept diagnostics and return `time limit` with the kept-step count. [Initial evaluation](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:617) · [Callbacks and final evaluation](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:763)
+
+3. **Enforce one elapsed-time deadline at the process boundary.** With a 0.230 s limit, a blocking child ran about 0.36 s from its marker. A second child saved at 0.266 s and was recorded as `completed`. The loop polls every 0.2 s, checks exit before expiry, and uses wall-clock time for the solve marker. Use a monotonic deadline for the supervisor’s timed wait, interrupt a live child when it expires, and require a saved completion timestamp within the budget before accepting a completed result. Recover the checkpoint otherwise. [Solve marker](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:260) · [Supervisor wait](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:317)
+
+4. **Keep recovery blocked during the gap between child launch and PID recording.** With an injected write failure after `Popen`, a new supervisor advanced to sealing while the child was still alive. Have the child retain the run lock from launch through exit, with the lock released when the last holder closes it. Write the attempt ledger atomically so interruption leaves a readable record. [Run lock](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:77) · [PID recording](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:322) · [Recovery](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:367)
+
+### Non-blocking points
+
+- The `10⁻⁶ h` zone worked for all fixture meshes and distinguished the A3 pair from the clear-angle controls. The plan could describe the edge test more precisely. It trims by distance along each edge from a shared endpoint. The crossing and corner tests measure distance to the shared corner or edge.
+- Each twisted-patch file is hash-checked on every read. The two caps cause it to be read twice per layout, although the plan says once.
+- The full focused test run used pytest’s default system temporary directory. I repeated the selected A3 checks with temporary files explicitly under `/private/tmp`. I changed no repository files and ran no benchmark input through Cobra’s solver, assessment, or obstruction check.
+
+### Commands and results
+
+`$PY` is `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`.
+
+| Command or check | Result |
+|---|---|
+| `git status --short`, `git diff --check -- Cobra`, and read-only inspection | Cobra whitespace check passed. The frozen ledger and case directory remained empty. |
+| `$PY -m pytest` with the prescribed config and three Increment 15 test files | **80 passed in 143.23 s.** |
+| Focused pytest repeat with `--basetemp` under `/private/tmp` | **30 passed, 50 deselected.** Covered the A3 contact, deadline, metadata, lock, and classification cases. |
+| `$PY scripts/increment15_fixtures.py --out <scratch>` and `--compare` | All ten inputs and three witnesses passed. All labels and open cases reproduced. The Rhino export was the only file that differed in bytes. |
+| `$PY /private/tmp/i15_a4_fixtures.py fixtures` and `$PY /private/tmp/i15_a4_exports.py` | Checked both 28-file manifests, recomputed all 20 certificates, and checked 56 source hashes and 20 frozen caps. Reopened both Rhino exports. Maximum outline error was `7.11 × 10⁻¹⁵ m`. The preview showed all ten layouts. |
+| `$PY scripts/increment15_reconcile.py` and `cmp` | Historical values and scale invariance reproduced. Both evidence files matched byte for byte. |
+| `$PY scripts/increment15_p1c_replay.py --out <scratch>` | All three uncapped seeds and final meshes matched byte for byte. Stop reasons and counts matched at 31, 5, and 13 steps. |
+| Independent timing and plan checks | Rebuilt the non-benchmark 1,024-panel timing lattice. Recorded solves were 157.7 s and 161.3 s. Confirmed the frozen metadata hashes. |
+| `$PY /private/tmp/i15_a4_probes.py` and `$PY /private/tmp/i15_a4_deadline_extra.py` | Reproduced the four blockers above and confirmed that an interrupted checkpoint write preserved the prior record. |
+| `tail -12 <scratchpad>/suite_20261126c.log` | The implementer’s full suite recorded **801 passed in 1,612.57 s**. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-27 — Increment 15 / T1 review A5 (re-review after repair round 4)
+
+- **(A) Readiness — NOT READY for the blind run.** Draft 6 carries forward the benchmark’s geometry, caps, labels, and reporting requirements. The contact check and deadline enforcement still fall short of the plan.
+- **(B) Checkpoint 1 — FAIL.** Criteria 1.1 and 1.3–1.8 have passing evidence. All ten inputs and three witnesses passed, and all 15 labels and five open cases reproduced. Criterion 1.2 remains open because the verifier still accepts a prohibited near-contact.
+- **(C) Checkpoint 2 — FAIL.** The non-benchmark 1,024-panel timing and frozen hashes satisfy 2.2 and 2.3 for this snapshot. Criterion 2.1 remains open because the solver can start work after expiry and the supervisor can count a late result as completed.
+
+The blind run remains unstarted. The frozen ledger and case directory are empty. I made no repository edits and used only the independent verifier on benchmark inputs. The checkpoint returns to the user under the limit on repair rounds.
+
+### Status of review A4's blocking items
+
+| A4 item | Status | Evidence |
+|---|---|---|
+| 1. Nearly parallel edge distance | **Open** | The original pair is now rejected at `5 × 10⁻¹⁰ h`, and the `5 × 10⁻⁹ h` control passes. Crossing, parallel, and zero-length controls passed. So did 512 comparisons against bounded least squares. A rotated, offset pair still passes despite an exact gap of `5.000004 × 10⁻¹⁰ h`. |
+| 2. Solver work after expiry | **Open** | A seed checkpoint write that crosses the deadline now returns `time limit` with zero steps and no further projection. The original initial-projection probe still starts constraint rows after expiry. The final-diagnostics probe starts more work after expiry and returns `converged`. |
+| 3. Supervisor deadline and late result | **Open** | With a `0.230 s` limit, the blocking child and the child scheduled to save at `0.260 s` were both stopped at `0.231 s` in the ordinary path. A late-stamped record was archived as `case_saved_after_limit.json`, and the supervisor rebuilt from the checkpoint. With the PID ledger write delayed, the real case writer published at `0.261 s` and the runner counted it as `completed` because the stamp was taken before publication. |
+| 4. Failure between child launch and PID recording | **Closed** | I injected a failure at the ledger rename after `Popen`. The original ledger stayed readable with no PID. The live child held the inherited lock and blocked recovery and sealing. After the child exited, recovery marked the attempt `interrupted`. |
+
+### Required changes
+
+1. **Make the nearly parallel distance check reliable in rotated coordinates.** Two flat, convex, outward quads with no shared vertices passed `contacts()`. Exact arithmetic on their stored coordinates puts the closest points inside both edges, at a gap of `5.000004 × 10⁻¹⁰ h`. The verifier reported a nearest gap of `3.04 × 10⁻⁹ h`, above the `10⁻⁹ h` tolerance. The cross product and its dot product still lose precision when the edges are nearly parallel and offset along their length. Keep the current calculation for well-conditioned pairs and recompute uncertain pairs with compensated or higher-precision arithmetic. On this machine, extended precision recovered the failing edge gap. Add the rotated pair as a regression. [Segment distance](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:306) · [Reproduction](/private/tmp/i15_a5/conditioning.py)
+2. **Check expiry between solver stages and through the return.** An initial projection that crossed the deadline still led to constraint rows. With centre sampling enabled, the solver could also start a second projection after expiry. The same gap exists in the post-step and final paths. When the final projection crossed the deadline on a qualifying seed, the solver returned `converged` with zero steps. Check expiry before starting each projection or row build and after final diagnostics. On expiry, reuse the last kept diagnostics and return `time limit` with `len(history)` steps. Keep the untimed path unchanged. [Target projections](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:489) · [Initial evaluation](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:619) · [Post-step evaluation](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:759) · [Final diagnostics](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:785)
+3. **Arm the supervisor deadline before blocking on ledger I/O and record completion after publication.** The PID ledger write sits ahead of the timed wait. In the injected delay, `write_case()` stamped at `0.003 s` and published at `0.261 s`, beyond the `0.230 s` budget. `launch()` accepted the result. Move the PID save off the deadline-critical path and use a completion marker timestamped after `case.json` is atomically published. If that marker is late or absent, use the existing checkpoint recovery path. [Case writer](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:281) · [Completion check and launch](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:329) · [Reproduction](/private/tmp/i15_a5/production_stamp.py)
+
+### Non-blocking points
+
+- The three uncapped P1c replays reproduced all six OBJ files byte for byte. Stop reasons and step counts matched at 31, 5, and 13 steps.
+- The timing record shows solve times of 157.7 s and 161.3 s on the separate 1,024-panel torus. This supports criterion 2.2. The new timing probes used short synthetic cases to test the deadline paths.
+- The draft’s file lists still point to older evidence folders. The repair-round record and frozen plan identify the November 27 evidence.
+
+### Commands and results
+
+`$PY` denotes `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python ran from `Cobra/` with bytecode writes disabled. Review output went under `/private/tmp`.
+
+| Command or check | Result |
+|---|---|
+| `PYTHONPATH=src $PY -m pytest -c /private/tmp/i15.ini --rootdir . --confcutdir . -p no:cacheprovider --basetemp /private/tmp/i15_a5/pytest tests/test_increment15_verify.py tests/test_increment15_cobra.py tests/test_increment15_runner.py` | **87 passed in 149.75 s.** |
+| `tail -12` on `suite_20261127a.log` | Implementer’s full suite recorded **808 passed in 1,608.47 s**. I did not repeat it. |
+| `$PY /private/tmp/i15_a5/probes.py`, `conditioning.py`, `precision_check.py`, and `production_stamp.py` | Repeated the A4 probes and the segment controls. Reproduced the rotated contact miss, solver deadline gaps, and late publication accepted by the real writer. Confirmed lock inheritance and atomic ledger recovery. |
+| `$PY /private/tmp/i15_a5/earlier.py` and `$PY /private/tmp/i15_a4_fixtures.py synthetic` | Earlier contact, certificate, and timing controls held. The altered reports and labels were rejected. Sealing refused the altered plan. The 1,024-panel timing lattice reconstructed as closed. |
+| `$PY scripts/increment15_fixtures.py --out /private/tmp/i15_a5/regen`, `--compare`, and the scratch fixture and export checks | All ten inputs, three witnesses, 15 labels, and five open cases reproduced. Only the Rhino export differed in bytes. Both saved exports reopened with 13 meshes each and a maximum outline coordinate error of `7.11 × 10⁻¹⁵ m`. The preview shows all ten layouts. The frozen plan hash, 56 source hashes, inputs, metadata, and all 20 caps matched. |
+| `$PY scripts/increment15_reconcile.py --fixtures runs/increment15_fixtures_20261127a --out /private/tmp/i15_a5/reconcile` and `diff -qr` | Historical values and scale invariance reproduced. Both output files matched the saved evidence byte for byte. |
+| `$PY scripts/increment15_p1c_replay.py --out /private/tmp/i15_a5/replay` | All three replays matched the historical seeds, final meshes, stop reasons, and step counts. |
+| `git status --short`, `git diff --check -- Cobra`, and read-only review of the plan and run records | Cobra whitespace check passed. Repository status was unchanged. The frozen ledger and case directory remained empty. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-27 — Increment 15 / T1 review A6 (re-review after the structural repair round)
+
+- **(A) Readiness — NOT READY for the blind run.** The current file identifies itself as draft 7. It carries forward the benchmark’s geometry, caps, labels, and reporting requirements. The verifier and deadline mechanisms still fall short of the plan.
+- **(B) Checkpoint 1 — FAIL.** Criteria 1.1 and 1.3–1.8 have passing evidence. All ten inputs and three witnesses passed, and all 15 labels and five open cases reproduced. Criterion 1.2 remains open because the same contact rule can falsely accept or reject a pair in a returned mesh.
+- **(C) Checkpoint 2 — FAIL.** The 1,024-panel timing record and the frozen hashes satisfy 2.2 and 2.3 for this snapshot. Criterion 2.1 remains open because the solver can start work after its deadline and the hard timer depends on inherited signal settings.
+
+The blind run remains unstarted. The frozen ledger and case directory are empty. I used only the independent verifier on benchmark inputs and made no repository edits. The checkpoint returns to the user for a decision.
+
+### Status of review A5's open items
+
+| A5 item | Status | Evidence |
+|---|---|---|
+| 1. Contact tests near the tolerance | **Open** | The original rotated pair at `5.000004 × 10⁻¹⁰ h` is now rejected, with 25 exact rechecks. The three primitive distance and crossing tests agreed with separate rational calculations on 2,700 probes. Two new shared-corner cases still give opposite wrong verdicts because the fallback starts from rounded trim points. |
+| 2. Solver work after expiry | **Open** | The original initial-projection, centre-sampling, and final-projection probes now return `time limit` without starting another projection or row build. The final-projection probe retains its qualifying seed at zero steps. New probes started an acceptance callback and a sparse solve after expiry. Expiry during final bookkeeping still returned `converged`. |
+| 3. Hard stop and late publication | **Open** | With a `0.230 s` limit and the ledger stalled, the child’s timer stopped a delayed `case.json` write and the supervisor rebuilt the three-step checkpoint. With `SIGALRM` inherited as ignored, the child continued and published at `0.267 s`. The completion check rejected that late result, archived both JSON records, and rebuilt the checkpoint. The publication check held in that probe, but the hard stop failed. |
+
+### Required changes
+
+1. **Recompute the trim from the original edge in the exact contact check.** Two flat, convex, outward quads share a single corner. With `h = 1 m`, the gap after a `10⁻⁶ m` trim is `9.999999500 × 10⁻¹⁰ m`, below the `10⁻⁹ m` limit. Cobra’s verifier passes the pair. The reverse case has a gap of `1.000000050 × 10⁻⁹ m` and is rejected. In both cases the fallback worked exactly on the already rounded endpoints, whose gaps lie on the opposite side of the limit. Pass the original endpoints and trim length to the fallback. Bound the trim and distance together, refining until the comparison is resolved, and handle equality explicitly. [Trim calculation](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:609) · [Fallback call](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:660) · [Reproduction](/private/tmp/i15-a6/trim_reference.py)
+2. **Guard the actual callback and sparse operations, and check expiry through the return.** When the seed’s flatness calculation crosses the deadline, `accept` still starts. When building the damped system crosses the deadline, `spsolve` still starts. Both calls run on the benchmark path. When final bookkeeping crosses the deadline, a qualifying seed still returns `converged`. Put the guard at each operation’s entry and exit, including the solve inside `damped_least_squares`. Route timed setup and final diagnostics through one catch and build the timeout result from the kept state and `len(history)`. [Acceptance callback](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:661) · [Sparse solve](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:419) · [Final return](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:763) · [Stage probes](/private/tmp/i15-a6/solver_probe.py) · [Return probe](/private/tmp/i15-a6/solver_return.py)
+3. **Set the timer’s signal handling in the child.** `setitimer()` arms the clock but leaves the signal disposition and mask inherited from the launcher. With inherited `SIG_IGN` and the supervisor stalled in the ledger write, the child continued past `0.230 s` and exited normally. In the child entry point, restore `SIGALRM` to `SIG_DFL` and unblock it before arming the timer. Keep the supervisor’s separate wait and add an inherited-signal regression case. [Timer setup](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:273) · [Ledger and timed wait](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:358) · [Reproduction](/private/tmp/i15-a6/runner_probe.py)
+
+### Non-blocking points
+
+- The unguarded final outline callback can still run after expiry when fixed and outline vertices overlap. The frozen runner supplies neither. The same guard cleanup can cover this path. [Outline callback](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:788)
+- If the timer fires while `solve_start.json` is being written, the ledger reports `error` even though `stopped_by` says `its own timer`. No iterate can have been kept at that point. In the ignored-signal probe, a result published in time also counted as complete when only its marker rename was delayed, because the marker records the clock before its own write. That probe accepted geometry published within budget. [Result rules](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:336)
+- On the untimed path, all six P1c OBJ files matched byte for byte, and the stop reasons and step counts matched at 31, 5, and 13. The non-benchmark timing record reports 157.7 s and 161.3 s for the two solves. The plan’s earlier file lists still name superseded evidence folders.
+
+### Commands and results
+
+`$PY` is `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python checks ran from `Cobra/` with bytecode writes disabled. Scratch output went under `/private/tmp`.
+
+| Command or check | Result |
+|---|---|
+| `PYTHONPATH=src $PY -m pytest -c /private/tmp/i15.ini --rootdir . --confcutdir . -p no:cacheprovider --basetemp /private/tmp/i15-a6-pytest tests/test_increment15_verify.py tests/test_increment15_cobra.py tests/test_increment15_runner.py` | **99 passed in 190.29 s.** |
+| `tail -12` on `suite_20261127b.log` | Implementer’s full suite recorded **820 passed in 1,683.28 s**. I did not repeat the full suite. |
+| `$PY` on `a5_contact.py`, `primitives.py`, `trim_probe.py`, and `trim_reference.py` | The original rotated pair was rejected. All 2,700 primitive comparisons agreed with the reference. The trimmed-edge probe reproduced one false pass and one false refusal. |
+| `$PY` on `solver_probe.py`, `solver_return.py`, `runner_probe.py`, and `earlier.py` | Reproduced the deadline findings and checkpoint recovery. Earlier overlap, shared-diagonal, near-contact, retained-step, and report-tampering checks held. The focused suite also passed the inherited-lock recovery test. |
+| `$PY scripts/increment15_fixtures.py --out /private/tmp/i15-a6-regen`, `--compare`, and the `fixtures.py` and `exports.py` scratch checks | Ten inputs, three witnesses, and all 20 case expectations reproduced. Only the Rhino export differed in bytes. Both saved exports reopened with 13 meshes each and maximum outline error `7.11 × 10⁻¹⁵ m`. The preview showed all ten layouts. |
+| `$PY scripts/increment15_reconcile.py --fixtures runs/increment15_fixtures_20261127c --out /private/tmp/i15-a6-reconcile` and `diff -qr` | Historical values and scale invariance reproduced. Both files matched the saved reconciliation byte for byte. |
+| `$PY scripts/increment15_p1c_replay.py --out /private/tmp/i15-a6-replay` | All three uncapped replays matched the historical geometry, stop reasons, and step counts. |
+| Frozen plan and timing checks, `shasum -a 256`, `git status --short`, and `git diff --check -- Cobra` | Plan digest matched `44851c5410e914020f66c61fa8ebbba1198a28c2b4ac1f20290abf46be00357d`. All 56 source hashes, the input hashes, and all 20 caps matched. The timing grid reconstructed as closed with 1,024 quads. Repository status was unchanged, and the whitespace check passed. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-27 — Increment 15 / T1 review A7 (re-review after repair round 6)
+
+- **(A) Readiness — REPAIR REQUIRED.** Draft 8 preserves the benchmark’s geometry, caps, expected cases, and reporting requirements. Its fractional edge trim can change a contact verdict under its stated shared-zone rule. The deadline and attempt reporting also have gaps.
+- **(B) Checkpoint 1 — FAIL.** Criteria 1.1 and 1.3–1.8 have passing evidence. All ten inputs and three witnesses passed, and all 15 labels and five open cases reproduced. Criterion 1.2 remains open because the verifier can accept or reject the wrong returned mesh near a shared corner.
+- **(C) Checkpoint 2 — FAIL.** The 1,024-panel timing record and the frozen hashes satisfy 2.2 and 2.3. All focused tests passed, including the runner’s file-access checks. Criterion 2.1 remains open because work can start after the software deadline and an early child error can be reported as a timeout.
+
+The frozen ledger and case directory were empty at the end of the review. I used only the independent verifier on benchmark inputs and made no repository edits. The recorded decision to proceed after A7 applies. The three limits below belong beside the results. [Run decision](/Users/apple/Desktop/DEV/maxwell/.agents/RUN_PLAN.md:322)
+
+### Status of review A6's items
+
+| A6 item | Status | Evidence |
+|---|---|---|
+| 1. Rounded trim near a shared corner | **Closed for the exact fractional calculation** | I reused the two rotated, translated pairs and adjusted their angles for the new trim. The gaps computed from the original stored corners were \(9.999999523 \times 10^{-10}\) m and \(1.000000048 \times 10^{-9}\) m at \(h=1\) m. The verifier rejected the first and accepted the second, with 25 exact rechecks each. The change in physical trim length creates finding 1 below. |
+| 2. Late solver operations and final return | **Partly closed** | Expiry during flatness measurement prevented the acceptance callback. Expiry while building the damped matrix prevented the sparse solve. Expiry during final bookkeeping returned `time limit` with the qualifying seed and zero steps. The solver body lets expiry reach the single catch, which returned the saved state in these probes. Expiry during right-hand-side preparation or checkpoint-record construction still allowed the next operation to start. |
+| 3. Inherited `SIGALRM` setting | **Closed** | With `SIGALRM` inherited as ignored and the supervisor stalled, the child died from its own timer at the synthetic 0.230 s limit and the supervisor recovered the three-step checkpoint. When the timer fired before `solve_start.json` appeared, the status was `stopped at the solve limit, nothing kept`. Finding 3 concerns a separate early error. |
+
+### Required changes
+
+1. **Use the stated physical shared-zone cutoff for the edge test.** The plan allows shared-corner contact within \(10^{-6}h\), but the edge test removes \(2^{-20}\) of each edge’s length. I tested flat, convex, outward quads with \(h=1\) m. For a pair of 0.30 m incident edges, the gap at the stated zone boundary was \(3.00 \times 10^{-9}\) m, while the fractional trim tested a gap of \(0.858 \times 10^{-9}\) m and rejected the pair. For a pair of 1.50 m edges, the gaps were \(0.800 \times 10^{-9}\) m and \(1.144 \times 10^{-9}\) m, and the verifier accepted the pair. Restore the \(10^{-6}h\) trim and bound its exact position from the original corners when the double-precision screen is inconclusive. **Verdict impact:** if this is the deciding contact check on an otherwise passing loose-cap or open-case mesh, the run could record a false repair or reject a valid repair. The frozen labels reproduced. [Plan](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:83) · [Trim code](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_verify.py:620) · [Probe](/private/tmp/i15-a7.ePjn9m/boundaries.py)
+2. **Move the deadline checks after argument preparation.** `damped_least_squares` checks the clock before assembling the right-hand side. With a deadline of 1.0 on a controlled clock, I advanced the clock to 2.0 during that assembly. `spsolve` still started. I also advanced the clock while recording a kept seed, and `on_keep` started after expiry. Build the right-hand side and callback payload first, then guard immediately before each call. **Verdict impact:** the sparse step was discarded in the probe. In a run, a late sparse solve can consume the two-second save margin and force recovery from the last saved checkpoint. A late checkpoint callback can change which geometry is recovered if the hard timer fires during that window. The attempt status or mesh verdict can change if the recovered geometry differs from the in-memory result. [Sparse solve](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:424) · [Checkpoint callback](/Users/apple/Desktop/DEV/maxwell/Cobra/src/facade_copilot/planarize/constrained.py:669) · [Probe](/private/tmp/i15-a7.ePjn9m/boundaries.py)
+3. **Report a child error before the completion marker as an error.** `launch()` treats the existence of `case.json` as evidence of a limit stop. I forced a child to publish that file and then raise while writing `case_done.json`. It published at about 0.008 s against a 0.230 s limit, exited with code 1, and had no recorded stop signal. The supervisor reported `stopped at the solve limit` and judged the checkpoint. Use a timer stop or a recorded completion time past the limit to assign the limit status. If an early error leaves a checkpoint, retain it and identify the error explicitly. **Verdict impact:** an early output failure can appear as a search that used all its time, or yield a repair verdict from the recovered checkpoint where the child itself left an incomplete result. The independent infeasibility certificate is unaffected. [Status rules](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:382) · [Probe](/private/tmp/i15-a7.ePjn9m/early_crash.py)
+
+### Non-blocking points
+
+- With `deadline` and `on_keep` both `None`, all six P1c replay OBJ files matched the historical files byte for byte. Stop reasons matched, with 31, 5, and 13 steps.
+- The saved 1,024-panel timing runs took 157.7 s and 161.3 s on the separate test torus. These are measurements from that lattice. The frozen benchmark layouts can take different amounts of time.
+- The review prompt mentions draft 5 and the current plan identifies itself as draft 8. I reviewed draft 8 and used the evidence folders named in repair round 6.
+
+### Commands and results
+
+`$PY` was `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python checks ran from `Cobra/` with bytecode writes disabled. `$D` was `/private/tmp/i15-a7.ePjn9m`.
+
+| Command or check | Result |
+|---|---|
+| `PYTHONPATH=src $PY -m pytest -c "$D/pytest.ini" --rootdir . --confcutdir . -p no:cacheprovider --basetemp "$D/pytest" tests/test_increment15_verify.py tests/test_increment15_cobra.py tests/test_increment15_runner.py` | **104 passed in 187.88 s.** |
+| `tail -15` on `suite_20261127c.log` | The implementer’s full suite recorded **825 passed in 1,668.20 s**. I used the saved log for the full-suite result. |
+| `$PY` on `boundaries.py`, the A6 `solver_probe.py`, and the adapted `solver_return.py`, `runner_probe.py`, and `early_crash.py` | Reproduced the A6 fixes and the three findings above. |
+| `$PY` on `a5_contact.py`, `primitives.py`, and the updated `earlier.py` | The earlier near-parallel pair was rejected, and 2,700 primitive comparisons agreed with independent calculations. Shared-corner overlap, shared diagonals, late-result rejection, retained-step counts, and report-tampering checks held. |
+| `$PY scripts/increment15_fixtures.py --out "$D/regen"` and `--compare`, plus `fixtures.py` and `exports.py` | All ten inputs and three witnesses passed. The 15 labels and five open cases reproduced. Across 28 compared files, only the Rhino file differed in bytes. Both saved Rhino files reopened with 13 meshes each and a maximum outline error of \(7.11 \times 10^{-15}\) m. |
+| `$PY scripts/increment15_reconcile.py --fixtures runs/increment15_fixtures_20261127e --out "$D/reconcile"` and `diff -qr` | Historical values and scale invariance reproduced. Both reconciliation files matched the saved copies byte for byte. |
+| `$PY scripts/increment15_p1c_replay.py --out /private/tmp/i15-a7-replay.gmLSuR/output` | All three uncapped replay results matched. |
+| `plan_problems`, `shasum -a 256`, `git status --short`, and `git diff --check -- Cobra` | All 56 source hashes, all input hashes, and all 20 caps matched. The plan digest was `b1b64fb2341bcd671e41d586a4a02b8650978a01231af56029b74a995aa53720`. The ledger was empty, repository status was unchanged, and the whitespace check passed. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-27 — Increment 15 / T1 checkpoint 3 review (blind run and results)
+
+**Verdict: REPAIR REQUIRED.** The run passes exit 3.1. All 20 cases completed once, the verifier returned zero errors and zero warnings, and the recorded hashes match. The results tables reproduce. The Rhino export fails exit 3.2, and several claims in the interpretation need correction for exit 3.3. The saved evidence is sufficient to make those repairs without rerunning the benchmark. [Checkpoint criteria](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:398)
+
+**Benchmark answer.** Cobra explained all eight certified failures and recovered one of the three non-trivial known repairs. The two misses support improving repair search. At the practical `0.25h` cap, none of the five interior sweep layouts yielded a verified repair, and all five remain open. That supports prioritising alternate layouts for this torus. Performance beyond this torus needs a second independently labelled surface. [Specification exit decision](/Users/apple/Desktop/DEV/maxwell/Cobra/ROTATED_TORUS_BENCHMARK.md:62)
+
+### Required changes
+
+1. **Complete the visual exports.** The Rhino file opens with 40 mesh objects on 40 layers. Each input and its result have the same placement offset, so they overlap. The file has no failing-panel layers. Give each input and result distinct positions and add a layer showing the failing panels at the result’s position. The PNG shows all 20 meshes and highlights warp, but the six B views lack a marked twist region. Outline the affected patch in each B view and mark the sampled fit exceedances on the two flat misses. Publish corrected visuals alongside the sealed evidence. [Exit 3.2](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:403) · [Rhino placement and layers](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_torus.py:772) · [Preview requirement](/Users/apple/Desktop/DEV/maxwell/Cobra/ROTATED_TORUS_BENCHMARK.md:35)
+2. **Distinguish the fit failure from its cause.** Fit was the only failed gate on the two returned loose meshes. At the solver’s corners, centres and edge midpoints, both peaked at `0.1499985h`. Denser samples found the B30 peak inside face 994 and the B45 peak along an edge of face 977 at the contract density. This shows where the solver’s samples missed the excess. Whether adding those samples would recover the known repairs remains untested. Describe denser fit rows as a change to test, and keep B30’s unresolved measurement flag beside its observed exceedance. [Results interpretation](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:807)
+3. **Correct the description of the five open cases.** Each stopped on iteration 6 or 7 with `no acceptable step`. The histories contain five or six accepted steps, followed by the rejected step. Worst normalised warp increased by about 16% in every case, all 1,024 panels in each remained above the flatness limit, and all five also exceeded the fit limit. Replace “flatness unchanged” with those observations. [Results interpretation](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:816)
+4. **Qualify the reflection-pair claim.** Both pairs agree in status, classification, iteration count and geometry scores to the reported precision. Reflecting and reindexing the returned meshes, with a half-turn for A15/A75, gave a largest vertex difference below `4e-12 m`. Solve times differed by `1.2–3.3 s`. State the agreement in geometry and outcomes, and leave the timing differences as measured. [Results interpretation](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:822)
+5. **Describe the tight-twist trade-off.** The number of panels above the flatness limit rose from 60 to 604, 828 and 865. At the same time, both worst absolute warp and worst normalised warp fell in all three cases. The last iterate also had the smallest recorded worst normalised warp in each history. Replace the proposed “least-warped iterate” fix with the observed trade-off. A future change would need to define what to minimise, such as the number of warped panels. [Results interpretation](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:825)
+
+### Non-blocking points
+
+- **Run integrity.** The ledger and run log show one completed attempt per case, with 20 distinct process IDs and completion markers. I checked all 186 run-manifest entries, 28 fixture-manifest entries, 56 frozen source hashes, and the hashes for the plan, inputs, labels, layout data and attempt files. The main, twisted-patch and reflection-pair tables in the write-up match the sealed Markdown. [Sealed run](/Users/apple/Desktop/DEV/maxwell/Cobra/runs/increment15_torus_20261127c/manifest.json)
+- **All 20 classifications agree with the plan.** The four A00/A90 controls and B15_loose are correct repairs. The five interior `_c02` cases and three B tight cases are correct rejections. B30_loose and B45_loose are missed feasible cases. The five interior `_c25` cases remain open. There were zero false repairs. [Case results](/Users/apple/Desktop/DEV/maxwell/Cobra/runs/increment15_torus_20261127c/results.md)
+- **Independent geometry checks.** I computed each input’s median edge length, fitted planes to the saved OBJ faces, and sampled both triangles of each panel. All three loose returns were flat and inside their caps. B30 was above the sampled fit limit and remained in the unresolved band after refinement. B45 was above that band.
+
+| Case | Worst normalised flatness | Largest move / cap | Panel-to-torus peak | Excess over `0.15h` |
+|---|---:|---:|---:|---:|
+| B15_loose | `1.93e-15` | `0.257050h / 0.50h` | — | — |
+| B30_loose | `1.17e-15` | `0.568740h / 1.00h` | `0.151304h` at 32 subdivisions | `0.001304h`, or `1.018 mm` |
+| B45_loose | `9.97e-16` | `0.751821h / 1.45h` | `0.156603h` at 16 subdivisions | `0.006603h`, or `5.153 mm` |
+
+- **Certificates.** Independent recomputation matched both recorded face lists for all 20 cases. For B30_tight the obstructing faces were `46, 47, 48, 63, 960, 975, 976, 977`, with a worst guarded margin of `13.913 mm` on face 46. For B45_tight they were `46, 47, 63, 960, 976, 977`, with `20.172 mm` on face 977. [Independent calculation](/private/tmp/i15_checkpoint3_review.py)
+- **A7 limits.** The sensitivity replay matched the saved file byte for byte. Both trims returned zero contact pairs for every mesh. Each child exited normally and wrote its completion marker before the internal deadline. The longest recorded solve window was `234.142 s` against the `298 s` internal deadline. None of the three disclosed limits affected a verdict in this run. [Sensitivity record](/Users/apple/Desktop/DEV/maxwell/Cobra/runs/increment15_torus_20261127c_sensitivity.json)
+- **Exit 3.4 remains pending.** `HANDOFF.md` and `RUN_PLAN.md` record the blind run and identify checkpoint 3 as pending. I made no repository edits or commit. I replayed the run verifier and sensitivity check. The full pytest result remains the earlier recorded run. [Handoff](/Users/apple/Desktop/DEV/maxwell/Cobra/HANDOFF.md:39) · [Run plan](/Users/apple/Desktop/DEV/maxwell/.agents/RUN_PLAN.md:339) · [Saved suite result](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:712)
+
+### Commands and results
+
+`$PY` was `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python commands ran from `Cobra/` with bytecode writes disabled.
+
+| Command or check | Result |
+|---|---|
+| `$PY scripts/increment15_torus.py --verify runs/increment15_torus_20261127c` | Passed, 20 cases, zero errors and warnings. |
+| `$PY /private/tmp/i15_checkpoint3_review.py` | Matched recorded hashes, ledger, certificates, case classifications and all three tables. Reopened the PNG and Rhino model and confirmed the Rhino export defects. |
+| `$PY /private/tmp/i15_checkpoint3_details.py` | Confirmed reflected geometry, the tight-twist iterate histories and an empty `plan_problems` list. |
+| `cp -R` to a scratch folder, `$PY scripts/increment15_sensitivity.py` on that copy, and `cmp` | Passed. Replay output matched byte for byte. |
+| `sips -Z 1000` to a scratch PNG, then visual inspection | Confirmed all 20 labelled views and the missing twist-region and fit markings. |
+| `git status --short --branch` and `git diff --check -- Cobra` | Branch `cobra-into-maxwell`. Repository status remained as found, and the whitespace check passed. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-27 — Increment 15 / T1 checkpoint 3 re-review (after repair round 1)
+
+**Verdict — REPAIR REQUIRED.** Exit 3.1 still passes. The Rhino export meets its part of exit 3.2, but the revised PNG crops out hundreds of failing panels. Exit 3.3 still needs two wording fixes. Exit 3.4 remains pending.
+
+**Benchmark answer.** Cobra explained all eight certified failures and recovered one of the three known loose-cap repairs. The two misses support improving repair search. At the practical `0.25h` cap, Cobra found no verified repair for the five interior layouts. All five remain open. This supports prioritising alternate layouts for this torus. A second independently labelled surface is needed before extending the result. [Specification exit decision](/Users/apple/Desktop/DEV/maxwell/Cobra/ROTATED_TORUS_BENCHMARK.md:62)
+
+### Status of the five required changes
+
+| # | Change | Status and evidence |
+|---|---|---|
+| 1 | Visual exports | **Open.** I reopened the Rhino file and checked all 20 input/result pairs against the saved OBJ meshes. Each pair is 20 m apart with disjoint bounds. The file has 40 meshes on 73 layers, 15,822 failing-panel and fit outlines, and 384 patch boundary segments. The outlines and patch boundaries match within `1.5e-14 m`. The PNG shows all 20 cases, six blue patch outlines, and both flat fit misses in purple with peak markers. Each B view shows only 248 of 1,024 faces. The three tight views omit 384, 587, and 621 non-flat panels. |
+| 2 | Fit failure and its cause | **Closed.** Fit was the only failed gate. Both meshes peaked at `0.1499985h` at the solver’s sample points. Denser sampling gave `0.151304h` inside face 994 for B30 and `0.156603h` on an edge of face 977 for B45, about 1.0 and 5.2 mm over the limit. B30’s unresolved flag is recorded. The write-up leaves denser fit sampling as an untested change. B15’s movement, fit, and witness comparison also match the saved files. |
+| 3 | Five open cases | **Closed.** Each kept five or six steps and stopped on the next with `no acceptable step`. Worst normalised warp rose by 15.9–16.5%. All 1,024 panels in each case remained above the flatness limit, and fit ranged from `0.169h` to `0.202h`. |
+| 4 | Reflection pairs | **Open.** Outcomes, iterations, and geometry scores agree to the reported precision. After reflection and reindexing, the largest vertex difference was `3.66e-12 m`. Sorted warp and movement differed by at most `3.17e-12 m`. The timing gaps round to 1.2–3.3 s. The run gives no basis for attributing those gaps to measurement noise. |
+| 5 | Tight-twist trade-off | **Open on wording.** The non-flat count rose from 60 to 604, 828, and 865. Peak absolute warp fell from 21.5 to 19.3 mm, 54.2 to 45.9 mm, and 105.5 to 88.7 mm. Peak normalised warp also fell in all three cases. The last accepted iterate had the lowest recorded **normalised** peak. The history supports the observed trade-off, while the write-up implies a reason for it. |
+
+### Required changes
+
+1. Add a whole-mesh view for each B case to the PNG, keeping the outlined close-ups and both fit markers. Update the preview description to match the repaired legend. [Visual script](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_visuals.py:146) · [Preview description](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:789)
+2. Remove the attribution to measurement noise. Keep the measured times and the verified agreement in outcomes and geometry. [Item 4](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:840)
+3. Specify that the last accepted iterate had the smallest recorded worst **normalised** warp. Describe the result as more warped panels and a lower peak. [Item 5](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:847)
+
+### Non-blocking points
+
+- The sealed run matches the scratch copy made during the first review. All 188 file hashes also matched before and after verification. No benchmark solves were rerun.
+- The Rhino shaded meshes differ from the OBJ coordinates by up to `7.63e-6 m`. The OBJ files remain the numerical record.
+- No repository files were edited. This re-review used the sealed-run verifier and targeted checks. The full pytest result remains the earlier recorded run.
+
+### Commands and results
+
+`$PY` was `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python commands ran from `Cobra/` with bytecode writes disabled.
+
+| Command or check | Result |
+|---|---|
+| `$PY scripts/increment15_torus.py --verify runs/increment15_torus_20261127c` | Passed. 20 cases, zero errors, zero warnings. |
+| `diff -qr` against the first review’s scratch copy | No differences. |
+| `find` and `shasum -a 256` before and after verification, then `cmp` | All 188 file hashes matched. |
+| `$PY -B /private/tmp/i15_C2_review.py` | Reopened the Rhino model, checked geometry and layers, measured the preview crop, and recomputed the numbers in items 2–5. |
+| `$PY -B` saved-label and verifier check | Confirmed the witness values, the failed fit gates, and B30’s unresolved flag. |
+| `sips -Z 1250` and visual inspection | Confirmed 20 case views, six outlined close-ups, and both purple fit misses with peak markers. |
+| `git diff --check -- Cobra` | Passed. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._
+
+
+## 2026-11-27 — Increment 15 / T1 checkpoint 3 re-review 2 (after repair round 2)
+
+**Verdict: PASS.** All three required changes are closed. Exits 3.1–3.3 pass. All 20 cases completed once, the sealed-run verifier returned zero errors and zero warnings, and all 188 file hashes match the previous review and the before-and-after checks. Exit 3.4, the records and commit, follows this verdict.
+
+### Status of the three required changes
+
+| Required change | Status and evidence |
+|---|---|
+| Add whole-mesh views for the six B cases | **Closed.** The PNG shows all six whole meshes alongside their close-ups. Both sets retain the blue patch outlines and the peak markers for the two loose-cap fit misses. I reopened the Rhino file and checked all 20 input/result pairs against the saved OBJs. Each result is offset 20 m from its input and their bounds are disjoint. Across 73 layers, I checked 15,822 failing-panel and fit outlines and 384 patch boundary segments. Their largest coordinate difference was below `1.5e-14 m`. [PNG](/Users/apple/Desktop/DEV/maxwell/Cobra/runs/increment15_torus_20261127c_visuals/preview_results.png) · [Rhino file](/Users/apple/Desktop/DEV/maxwell/Cobra/runs/increment15_torus_20261127c_visuals/results.3dm) |
+| Report timing gaps without assigning a cause | **Closed.** The four gaps round to 2.3, 3.3, 1.2 and 1.4 s. Outcomes and iteration counts match for each pair. After reflection and reindexing, the largest vertex difference was `3.66e-12 m`. Item 4 says the run does not show why the times differ. [Item 4](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:839) |
+| Specify normalised warp and describe the observed trade-off | **Closed.** In each tight-twist history, the last accepted step had the smallest recorded peak normalised warp. The non-flat panel counts rose from 60 to 604, 828 and 865. Both absolute and normalised peak warp fell in all three cases. Item 5 describes that trade-off and leaves the choice of what to minimise open. [Item 5](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:847) |
+
+### Benchmark answer against the specification
+
+Cobra explained **all eight certified failures** and recovered **one of the three known loose-cap repairs**. B30 and B45 missed only the fit gate after 200 steps. Both peaked at `0.1499985h` at the solver’s sample points. Denser checks found `0.151304h` inside face 994 for B30 and `0.156603h` on an edge of face 977 for B45. B30 also retained its unresolved measurement flag. The two misses support improving repair search. Whether denser fit sampling would recover either repair remains untested. [Results, item 2](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:810)
+
+At the practical `0.25h` cap, **all five interior sweep layouts remain open**. Each kept five or six steps before stopping with `no acceptable step`. Peak normalised warp rose by 15.9–16.5%, all 1,024 panels in each result remained above the flatness limit, and fit ranged from `0.169h` to `0.202h`. This supports prioritising alternate layouts for this torus. Extending the result requires a second independently labelled surface. [Results, item 3](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:829) · [Specification exit decision](/Users/apple/Desktop/DEV/maxwell/Cobra/ROTATED_TORUS_BENCHMARK.md:62)
+
+### Non-blocking points
+
+- The PNG heading is clipped at both edges. The colour key and individual close-up and whole-mesh labels are readable. [Plot heading](/Users/apple/Desktop/DEV/maxwell/Cobra/scripts/increment15_visuals.py:91)
+- The shaded Rhino meshes differ from the OBJ coordinates by up to `7.63e-6 m`. The OBJs are the numerical record.
+- This review used the sealed verifier and targeted checks. The full suite result is the earlier recorded **825 passes**. No benchmark solves were rerun, and repository status stayed as found. [Suite record](/Users/apple/Desktop/DEV/maxwell/Cobra/INCREMENT_15_ROTATED_TORUS.md:712)
+
+### Commands and results
+
+`$PY` was `/usr/local/Caskroom/miniconda/base/envs/facade-copilot/bin/python`. Python checks ran from `Cobra/` with bytecode writes disabled.
+
+| Command or check | Result |
+|---|---|
+| `$PY scripts/increment15_torus.py --verify runs/increment15_torus_20261127c` | Exit 0. Verified 20 cases with zero errors and zero warnings. |
+| `find`, `sort`, `shasum -a 256`, `cmp`, and `diff -qr` | All 188 file hashes matched before and after verification and against the previous review. The first review’s scratch copy had no differences. |
+| `$PY -B /private/tmp/i15_C2_review.py` and a saved-label and fit-record check | Reopened the new Rhino model, checked placement and layers, and confirmed the numbers in items 2–5. |
+| `$PY -B /private/tmp/i15_checkpoint3_review.py`, then the corrected scratch copy | The old script’s fixed line range missed part of the tables after the write-up moved. The scratch copy used section headings and passed. It matched all three tables, all classifications, and the recorded hashes and certificates. |
+| `sips -Z 1500`, visual inspection, and an original-PNG edge check | Confirmed all 26 views, patch outlines, fit markers, and heading clipping. |
+| `$PY -B scripts/increment15_visuals.py` on a scratch copy, then `cmp` | The regenerated PNG and `faces.json` matched the published files byte for byte. |
+| `git status --short` and `git diff --check -- Cobra` | Status matched the starting snapshot. The whitespace check passed. |
+
+_Appended verbatim by Claude (maxwell-cai) from `codex exec -o`; Codex cannot write to `.agents/` from its sandbox._

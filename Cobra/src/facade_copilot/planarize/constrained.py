@@ -10,7 +10,8 @@ Exact rules (equalities, linearised every step):
     a . (v_i - p_i) / l_min = 0, two rows     sliding vertices stay on their curve
 Limits (g(x) >= 0, linearised every step; solved slightly inside the
 official values so a limit met exactly still passes the independent check):
-    edge length, corner angle, no folded corner, declared surface departure
+    edge length, corner angle, no folded corner, declared surface departure,
+    movement from the start (Increment 15, optional)
 Nice to have (least squares): tangential fairness, soft surface pull when no
 departure limit is declared, damping.
 
@@ -29,6 +30,7 @@ unchanged.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -82,6 +84,8 @@ class ConstrainedConfig:
     restoration_patience: int = 10
     blocking_limit: bool = False            # P1b: stop the step where the first limit outside the working
                                             # set would reach its bound (INCREMENT_10B, "(b)")
+    move_max: Optional[float] = None        # metres; Increment 15: no vertex may end farther than this from
+                                            # where it started (one limit row per vertex, appended last)
 
 
 @dataclass
@@ -140,6 +144,8 @@ class Problem:
         self.asp_i = np.array([p[0] for p in pairs])
         self.asp_j = np.array([p[1] for p in pairs])
         self.nref = nref                                   # each panel's own seed side (unit normals)
+        self.V0 = np.asarray(V0, float).copy()             # starting corners, for the movement cap
+        self.mmax = None if cfg.move_max is None else cfg.move_max * (1 - MARGIN)
         self.n_eq_core = 5 * self.nF + (4 * self.nF if cfg.circularity else 0)
 
     def split(self, x):
@@ -326,6 +332,13 @@ class Problem:
             n0 = self.tri_n0
             add(np.einsum("ij,ij->i", np.cross(e, f), n0) / s[:, 0] - TRIANGLE_RATIO, [ta, tb, tc],
                 [np.cross(V[tb] - V[tc], n0) / s, np.cross(f, n0) / s, np.cross(n0, e) / s])
+        if self.mmax is not None:
+            # Increment 15 movement cap: (m^2 - |v - v0|^2) / m^2 >= 0 for every vertex. Appended after every
+            # other limit, so without a cap the rows and their order are exactly as before.
+            dv = V - self.V0
+            m2 = self.mmax ** 2
+            allv = np.arange(self.nV)
+            add((m2 - np.einsum("ij,ij->i", dv, dv)) / m2, [allv], [-2.0 * dv / m2])
         return self._sp(R, Cc, Vv, (r0[0], self.nX)), np.concatenate(g)
 
     def soft(self, x, Ns, T, act, w_scale):
@@ -403,14 +416,19 @@ def carry_after(carry, blocker, accepted):
     return sorted(set(carry) | {blocker}) if accepted and blocker is not None else sorted(carry)
 
 
-def damped_least_squares(M, r, eps):
+def damped_least_squares(M, r, eps, guard=None):
     """argmin ||M d - r||^2 + eps ||d||^2, solved through the augmented system
     [[I, M], [M^T, -eps I]] [r - M d; d] = [r; 0] with SuperLU: deterministic
     (a direct solve), and it never forms M^T M or M M^T, so rows that depend on
     others are not divided by tiny numbers."""
     m, n = M.shape
     K = sp.bmat([[sp.identity(m), M], [M.T, -eps * sp.identity(n)]], format="csc")
-    return spla.spsolve(K, np.r_[r, np.zeros(n)])[m:]
+    if guard is not None:                      # Increment 15: no solve starts after the deadline
+        guard()
+    out = spla.spsolve(K, np.r_[r, np.zeros(n)])[m:]
+    if guard is not None:
+        guard()
+    return out
 
 
 def triangle_reference(V0, T):
@@ -424,19 +442,13 @@ def triangle_reference(V0, T):
     return c / np.maximum(2.0 * area, 1e-300)[:, None], area
 
 
-def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConfig = None,
-                      outline_ids=None, outline_project=None, fixed_ids=None,
-                      progress: Optional[Callable] = None,
-                      accept: Optional[Callable] = None, triangle_faces=None) -> ConstrainedResult:
-    """triangle_faces: (P5b) triangles sharing the mesh's vertices, each given one limit row so it cannot flip relative to
-    its starting normal; None adds nothing and leaves every step as it was.
-    accept(V) -> bool: the caller's final-only gates (aspect, fairness,
-    coverage, ...); an iterate qualifies only if it also passes them.
-    surface_project(P) -> (T, Ns) or (T, Ns, active): nearest reference
-    points and unit normals; `active` False switches off the departure rows
-    (or the soft pull) for that vertex (slide-off). outline_project(P) ->
-    (nearest points, unit tangents) for the sliding vertices. progress(step,
-    flatness, outline residual, smallest limit) may return False to cancel."""
+class _TimeUp(Exception):
+    """Increment 15: raised by the solve's deadline guard; caught once, in solve_constrained."""
+
+
+def _solve_constrained(V0, F, polylines, surface_project, config, outline_ids, outline_project, fixed_ids, progress,
+                       accept, triangle_faces, deadline, on_keep, state) -> ConstrainedResult:
+    """The body of solve_constrained (see there); the deadline signal propagates out of it."""
     cfg = config or ConstrainedConfig()
     V0 = np.asarray(V0, float)
     F = np.asarray(F, np.intp)
@@ -446,12 +458,30 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
     if conflicts:
         return ConstrainedResult(V0.copy(), False, 0, "contradictory locked corners", False, "not needed",
                                  note=f"panels {conflicts} have four locked corners that are not coplanar")
-    N0, flipped = initial_normals(V0, F, surface_project(V0)[1][F].mean(axis=1))
+    # Increment 15: `deadline` (a time.perf_counter() value) ends the solve. guard() is called before and after
+    # every surface projection, every row build, every sparse calculation and every callback; once the deadline
+    # has passed it raises _TimeUp, which is caught once, in solve_constrained: the solve then returns the last
+    # kept iterate (recorded in `state` at every keep point) and reports "time limit" with the number of kept
+    # steps. With no deadline guard() does nothing and every step is exactly as before.
+    late = lambda: deadline is not None and time.perf_counter() >= deadline
+
+    def guard():
+        if late():
+            raise _TimeUp
+
+    def proj(Q):
+        guard()
+        out = surface_project(Q)
+        guard()
+        return out
+
+    N0, flipped = initial_normals(V0, F, proj(V0)[1][F].mean(axis=1))
     if flipped:
         # a mesh wound against the surface throughout is a convention, not a fold: solve it
         # turned round, so it follows exactly the same arithmetic as the forward mesh
         F = F[:, ::-1]
-        N0, _ = initial_normals(V0, F, surface_project(V0)[1][F].mean(axis=1))   # bit-identical to forward
+        N0, _ = initial_normals(V0, F, proj(V0)[1][F].mean(axis=1))   # bit-identical to forward
+    state["flipped"] = flipped
     dropped = []
     if outline_ids is not None and len(fixed_ids):
         oi = np.asarray(outline_ids, np.intp)
@@ -470,16 +500,18 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
 
     def targets(x):
         V = x[:pb.iN].reshape(nV, 3)
-        pr = surface_project(V)
+        pr = proj(V)
         T, Ns = pr[0], pr[1]
         act = np.asarray(pr[2], bool) if len(pr) > 2 else np.ones(nV, bool)
         smp = None
         if pb.dmax is not None and cfg.departure_at_centres:
-            ps = surface_project(pb.sample_points(V))
+            ps = proj(pb.sample_points(V))
             smp = (ps[0], ps[1], np.asarray(ps[2], bool) if len(ps) > 2 else np.ones(len(ps[0]), bool))
         ot = None
         if len(pb.outline_ids) and outline_project is not None:
+            guard()
             Po, To = outline_project(V[pb.outline_ids])
+            guard()
             Nso = Ns[pb.outline_ids]
             a = np.cross(To, Nso)
             a /= np.linalg.norm(a, axis=1)[:, None]
@@ -488,8 +520,11 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
 
     def evaluate(x, tg):
         T, Ns, act, ot, smp = tg
+        guard()
         A, c = pb.eq(x, ot)
+        guard()
         G, g = pb.lim(x, (T, Ns, act) if pb.dmax is not None else None, smp, Ns)
+        guard()
         return A, c, G, g
 
     def renorm(x):
@@ -504,9 +539,11 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
         return core, out
 
     def qp(x, alpha, w_scale, active0, tg):
+        guard()
         T, Ns, act, ot, _ = tg
         A, c, G, g = evaluate(x, tg)
         K, s = pb.soft(x, Ns, T, act, w_scale)
+        guard()
         Af, Gf, Kf = (A @ P).tocsr(), (G @ P).tocsr(), (K @ P).tocsr()
         n = Af.shape[1]
         # broken limits are repaired as heavily weighted least-squares rows ("elastic"
@@ -527,6 +564,7 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
         dx, short, kkt_res, row_res, fallback = None, 0.0, 0.0, 0.0, False
         w_used = []
         for _ in range(cfg.max_active_rounds):
+            guard()
             Wl = sorted(W)
             w_used = Wl                                     # the working set of this (latest) solve
             M = sp.vstack([Af, Gf[Wl]], format="csr") if Wl else Af
@@ -536,7 +574,8 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
             # damped least squares through the augmented system (deterministic; never divides
             # dependent rows by tiny numbers)
             scale = max(1.0, float(abs(M).max()) ** 2)
-            dn = damped_least_squares(M, r, cfg.ls_reg * scale)
+            dn = damped_least_squares(M, r, cfg.ls_reg * scale, guard=guard)
+            guard()
             if not np.isfinite(dn).all():
                 return None, sorted(W), dict(shortfall=np.inf)
             b = M @ dn                                      # achievable targets: always consistent
@@ -547,13 +586,18 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
             # correction, so the rows hold to rounding
             KKT = sp.bmat([[Q, -M.T], [M, cfg.kkt_reg * scale * sp.identity(M.shape[0])]], format="csc")
             rhs = np.r_[-q, b]
+            guard()
             sol = spla.spsolve(KKT, rhs)
+            guard()
             if not np.isfinite(sol).all():
                 dx, nu, kkt_res, fallback = dn, np.zeros(M.shape[0]), np.inf, True
             else:
                 dx, nu = sol[:n], sol[n:]
                 kkt_res = float(np.abs(KKT @ sol - rhs).max() / max(1.0, float(np.abs(rhs).max())))
-                dx = dx + damped_least_squares(M, b - M @ dx, cfg.ls_reg * scale)
+                guard()
+                corr = damped_least_squares(M, b - M @ dx, cfg.ls_reg * scale, guard=guard)
+                guard()
+                dx = dx + corr
                 fallback = False
             row_res = float(np.abs(M @ dx - b).max() / max(1.0, float(np.abs(b).max())))
             if row_res > cfg.kkt_consistency:               # dn meets b to rounding by construction
@@ -578,8 +622,6 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
                         pending_remove=sorted(set(w_used) - set(W)))
         return P @ dx, sorted(W), info
 
-    tg = targets(x)
-    _, c, _, g = evaluate(x, tg)
     # restoration runs in episodes: one starts whenever the limits, measured against the
     # current targets, are broken (at the seed, or after re-projection moved a target)
     episodes, ep = [], None
@@ -608,27 +650,47 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
         """Label an iterate feasible / qualifying, retain the best of each, and say
         whether it meets the convergence test."""
         nonlocal best, best_feas
+        guard()
         merit_now = float(0.5 * (ct @ ct) + 0.5 * np.square(np.clip(-gt, 0, None)).sum())
         feasible = core <= cfg.tol_feasible and out <= cfg.tol_feasible and gt.min() >= -cfg.limit_slack
-        qualifies = feasible and fl <= cfg.flat_gate and (accept is None or bool(accept(V.copy())))
+        qualifies = feasible and fl <= cfg.flat_gate
+        if qualifies and accept is not None:
+            guard()                                        # no acceptance check starts after the deadline
+            qualifies = bool(accept(V.copy()))
+        guard()                                            # judged after the deadline: nothing is kept
         if feasible and (best_feas is None or (fl, merit_now) < best_feas[:2]):
             best_feas = (fl, merit_now, V.copy())
         if qualifies and (best is None or (fl, merit_now) < best[:2]):
             best = (fl, merit_now, V.copy())
         return qualifies, qualifies and core <= cfg.tol_exact and out <= cfg.tol_outline
 
+    g_kept, x_kept = None, x                               # Increment 15: the kept iterate and its limits
+
+    def keep_record(steps):
+        state.update(V_kept=x[:pb.iN].reshape(nV, 3).copy(), best=best, best_feas=best_feas, steps=steps, hist=hist)
+        if on_keep is not None:
+            on_keep(dict(V=x[:pb.iN].reshape(nV, 3).copy(), best=None if best is None else best[2].copy(),
+                         best_feasible=None if best_feas is None else best_feas[2].copy(), iterations=steps,
+                         qualifying=best is not None))
+        guard()                                            # a save that ends after the deadline stops the solve
+
+    it, done0, gl = 0, False, None
     # the seed is iterate 0: it is judged like every other iterate, and a seed that
     # already meets the convergence test is returned at once
+    tg = targets(x)
+    _, c, _, g = evaluate(x, tg)
     V = x[:pb.iN].reshape(nV, 3)
     core0, out0 = residuals(c)
     _, done0 = judge(V.copy(), planarity_residuals(V, F)["norm_max"], c, g, core0, out0)
-    it = 0
+    g_kept = g
+    keep_record(0)
     for it in (range(1, cfg.iters_main + cfg.iters_polish + 1) if not done0 else ()):
+        guard()
         polish = it > cfg.iters_main
         w_scale = cfg.decay ** (it - cfg.iters_main) if polish else 1.0
         tg = targets(x)
         _, c, _, g = evaluate(x, tg)
-        track(it - 1, g)                                   # the limits as these targets measure them
+        track(it - 1, g)                               # the limits as these targets measure them
         alpha = cfg.reduction if (not polish and np.abs(c).max() > cfg.reduction_until) else 1.0
         dx, active, lin = qp(x, alpha, w_scale, active, tg)
         if dx is None:
@@ -644,8 +706,9 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
             _, _, Gs, _ = evaluate(x, tg)
             blocker, t0 = blocking_candidate(g, Gs @ dx, lin["w_used"], cfg.limit_slack)
             t = t0
-        trials = []                                        # blocking rule on: why each refused trial failed
+        trials = []                                    # blocking rule on: why each refused trial failed
         for _ in range(cfg.max_backtracks + 1):
+            guard()
             xt = renorm(x + t * dx)
             _, ct, _, gt = evaluate(xt, tg)
             merit = 0.5 * (ct @ ct) + 0.5 * float(np.square(np.clip(-gt, 0, None)).sum())
@@ -665,27 +728,31 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
                 rejected = dict(step=it, blocker=blocker, t0=t0, post_update=list(active),
                                 carry=carry_after(active, blocker, False), trials=trials)
             break
+        guard()                                        # a step finished after the deadline is not kept
         active = carry_after(active, blocker, True) if cfg.blocking_limit else active
         x = xt
         V = x[:pb.iN].reshape(nV, 3)
         fl = planarity_residuals(V, F)["norm_max"]
-        _, ct, _, gt = evaluate(x, targets(x))              # residuals at the new targets
+        _, ct, _, gt = evaluate(x, targets(x))          # residuals at the new targets
         core, out = residuals(ct)
         gmin = float(gt.min())
+        qualifies, done = judge(V, fl, ct, gt, core, out)
+        x_kept, g_kept = x, gt                         # judged in time: this step is kept
         hist.append(dict(step=it, flatness=fl, exact=core, outline=out, min_limit=gmin, active=len(active),
                          step_length=t, **lin))
         if cfg.blocking_limit:
             hist[-1].update(blocker=blocker, t0=t0, carry=list(active), trials=trials)
-        qualifies, done = judge(V, fl, ct, gt, core, out)
+        keep_record(len(hist))
         if progress is not None and progress(it, fl, out, gmin) is False:
             reason = "cancelled"
             break
+        guard()                                        # callbacks that end after the deadline stop the solve
         if done:
             reason = "converged"
             break
     if done0:
         reason = "converged"
-    _, _, _, gl = evaluate(x, targets(x))                # the limits where the solve ended
+    _, _, _, gl = evaluate(x, targets(x))            # the limits where the solve ended
     track(it, gl)
     if ep is not None:                                     # still broken when the solve ended
         episodes.append(dict(start=ep["start"], end=it, result="failed", stalled=ep["stalled"],
@@ -707,7 +774,42 @@ def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConf
             note = "no qualifying iterate"
     gone = []
     if dropped and outline_project is not None:
+        guard()
         Pd = outline_project(V0[dropped])[0]
+        guard()
         gone = [(int(v), float(d)) for v, d in zip(dropped, np.linalg.norm(Pd - V0[dropped], axis=1))]
     return ConstrainedResult(Vout, reason == "converged", it, reason, best is not None, restoration, hist, note,
                              flipped, None if best_feas is None else best_feas[2], gone, episodes, rejected)
+
+
+def solve_constrained(V0, F, polylines, surface_project, config: ConstrainedConfig = None,
+                      outline_ids=None, outline_project=None, fixed_ids=None,
+                      progress: Optional[Callable] = None,
+                      accept: Optional[Callable] = None, triangle_faces=None,
+                      deadline: Optional[float] = None, on_keep: Optional[Callable] = None) -> ConstrainedResult:
+    """triangle_faces: (P5b) triangles sharing the mesh's vertices, each given one limit row so it cannot flip relative to
+    its starting normal; None adds nothing and leaves every step as it was.
+    accept(V) -> bool: the caller's final-only gates (aspect, fairness,
+    coverage, ...); an iterate qualifies only if it also passes them.
+    surface_project(P) -> (T, Ns) or (T, Ns, active): nearest reference
+    points and unit normals; `active` False switches off the departure rows
+    (or the soft pull) for that vertex (slide-off). outline_project(P) ->
+    (nearest points, unit tangents) for the sliding vertices. progress(step,
+    flatness, outline residual, smallest limit) may return False to cancel. deadline: a time.perf_counter()
+    value (Increment 15); the solve stops at it and keeps only iterates finished and judged before it, and
+    `iterations` is then the number of kept steps. on_keep(record): called with the kept state (current,
+    best qualifying and best feasible corners, kept steps) whenever an iterate is kept, so a caller can save
+    it and still have it if the process is stopped from outside."""
+    state = {}
+    try:
+        res = _solve_constrained(V0, F, polylines, surface_project, config, outline_ids, outline_project, fixed_ids,
+                                 progress, accept, triangle_faces, deadline, on_keep, state)
+        if deadline is not None and time.perf_counter() >= deadline:
+            raise _TimeUp                      # through the return: an answer completed after the deadline is not kept
+        return res
+    except _TimeUp:
+        best, best_feas = state.get("best"), state.get("best_feas")
+        V = best[2] if best is not None else state.get("V_kept", np.asarray(V0, float)).copy()
+        return ConstrainedResult(V, False, state.get("steps", 0), "time limit", best is not None,
+                                 "not assessed: the deadline passed", list(state.get("hist", [])), "",
+                                 bool(state.get("flipped", False)), None if best_feas is None else best_feas[2])
