@@ -56,7 +56,28 @@ def _panel_samples(V, F, n=FIT_SUBDIVISIONS):
     return np.einsum("sk,tkj->tsj", w, np.asarray(V, float)[T]).reshape(-1, 3)
 
 
-def end_checks(V, F, V0, surface_project, limits: GridLimits):
+def restore_fixed(V, V0, fixed_ids):
+    """V with the fixed rows put back to the supplied coordinates' stored bits. The solver leaves fixed vertices out
+    of its steps, but adding a zero step turns a -0.0 coordinate into +0.0; this undoes that wherever a grid leaves
+    the solver (acceptance, checkpoints, results)."""
+    if V is None or fixed_ids is None or not len(fixed_ids):
+        return V
+    V = np.array(V, dtype=float, copy=True)
+    V[np.asarray(fixed_ids, np.intp)] = np.asarray(V0, float)[np.asarray(fixed_ids, np.intp)]
+    return V
+
+
+def fixed_unchanged(V, V0, fixed_ids):
+    """Every fixed vertex bit-identical to the supplied one (so -0.0 and +0.0 differ)."""
+    if fixed_ids is None or not len(fixed_ids):
+        return True
+    i = np.asarray(fixed_ids, np.intp)
+    a = np.ascontiguousarray(np.asarray(V, float)[i]).view(np.uint64)
+    b = np.ascontiguousarray(np.asarray(V0, float)[i]).view(np.uint64)
+    return bool(np.array_equal(a, b))
+
+
+def end_checks(V, F, V0, surface_project, limits: GridLimits, fixed_ids=None):
     """Cobra's own judgement of a finished mesh with the faces exactly as they will be exported: flatness,
     movement, panel-to-surface distance at the sample points above (one way only: panels to surface; it
     cannot see a region of the surface that no panel covers), panel shape against each panel's supplied
@@ -77,9 +98,10 @@ def end_checks(V, F, V0, surface_project, limits: GridLimits):
     rec = dict(flatness=float(flat), max_move=move, fit=fit, fit_direction="panels to surface only",
                shape_ok=int(ok.sum()), shape_reasons=reasons, inward_faces=inward.tolist(),
                flat_ok=bool(flat <= limits.flat_eps), move_ok=bool(move <= limits.move_max),
-               fit_ok=bool(fit <= limits.departure_max), panels_ok=bool(ok.all()), winding_ok=not len(inward))
+               fit_ok=bool(fit <= limits.departure_max), panels_ok=bool(ok.all()), winding_ok=not len(inward),
+               fixed_ok=fixed_unchanged(V, V0, fixed_ids), fixed_vertices=0 if fixed_ids is None else len(fixed_ids))
     rec["passed"] = bool(rec["flat_ok"] and rec["move_ok"] and rec["fit_ok"] and rec["panels_ok"]
-                         and rec["winding_ok"])
+                         and rec["winding_ok"] and rec["fixed_ok"])
     return rec
 
 
@@ -101,11 +123,13 @@ def solver_config(limits: GridLimits, config: Optional[ConstrainedConfig] = None
 
 def assess_supplied_grid(V0, F, surface_project: Callable, limits: GridLimits, time_limit_s: float = 300.0,
                          config: Optional[ConstrainedConfig] = None, deadline: Optional[float] = None,
-                         on_keep: Optional[Callable] = None) -> Assessment:
+                         on_keep: Optional[Callable] = None, fixed_ids=None) -> Assessment:
     """surface_project(P) -> (closest points, unit normals) on the reference surface. `config` sets any
     other solver setting; the four limits always come from `limits`. The solve ends at `deadline` (a
     time.perf_counter() value) if given, otherwise `time_limit_s` after it starts; only iterates finished
-    and judged before then are kept. on_keep is passed to the solver (see solve_constrained)."""
+    and judged before then are kept. on_keep is passed to the solver (see solve_constrained). fixed_ids: vertices
+    that must not move (Increment 16: the perimeter); their supplied bits are restored in every grid passed to
+    acceptance, to on_keep and in the results, and the end checks require them unchanged."""
     t_start = time.perf_counter()
     V0 = np.asarray(V0, float)
     F = np.asarray(F, np.intp)
@@ -113,13 +137,23 @@ def assess_supplied_grid(V0, F, surface_project: Callable, limits: GridLimits, t
     t_obst = time.perf_counter()
     cfg = solver_config(limits, config)
 
+    fixed = None if fixed_ids is None or not len(fixed_ids) else np.asarray(fixed_ids, np.intp)
+
     def accept(V):
-        return end_checks(V, F, V0, surface_project, limits)["passed"]
+        return end_checks(restore_fixed(V, V0, fixed), F, V0, surface_project, limits, fixed)["passed"]
+
+    def keep(rec):
+        if on_keep is not None:
+            on_keep(dict(rec, V=restore_fixed(rec["V"], V0, fixed), best=restore_fixed(rec["best"], V0, fixed),
+                         best_feasible=restore_fixed(rec["best_feasible"], V0, fixed)))
 
     stop_at = deadline if deadline is not None else time.perf_counter() + time_limit_s
-    res = solve_constrained(V0, F, [], surface_project, cfg, accept=accept, deadline=stop_at, on_keep=on_keep)
+    res = solve_constrained(V0, F, [], surface_project, cfg, fixed_ids=fixed, accept=accept, deadline=stop_at,
+                            on_keep=keep if on_keep is not None else None)
+    res.V = restore_fixed(res.V, V0, fixed)
+    res.best_feasible = restore_fixed(res.best_feasible, V0, fixed)
     t_solve = time.perf_counter()
-    checks = end_checks(res.V, F, V0, surface_project, limits)
+    checks = end_checks(res.V, F, V0, surface_project, limits, fixed)
     status = status_from(obst["obstructed"], res.qualifying, checks["passed"])
     solver = dict(stop=res.stop_reason, iterations=res.iterations, qualifying=bool(res.qualifying),
                   converged=bool(res.converged), restoration=res.restoration, note=res.note,

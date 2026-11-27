@@ -223,3 +223,13 @@ Made on `cobra-into-maxwell` on 2026-10-30, after the user allowed commits; neve
 Not staged: `.claude/settings.json`, `Mappers/`, `reports/`, `research_notes/`,
 `.codex/` (not part of this work); `runs/` and `tests/rhino/*.3dm` are ignored.
 
+- **Milestone 2 held-out surface (user):** a paraboloid-of-revolution dome patch.
+- **Milestone 2, after plan review 4 (user, 2026-11-27):** "One more round". The three repair rounds
+  for this milestone were used by plan reviews 2–4; round 4 fixes review 4's six findings, then Codex
+  re-reviews. If that review fails, return to the user.
+- **Milestone 2, after plan review 5 (user, 2026-11-27):** "Narrow, fix, then build". Drop the torus fallback;
+  support only surfaces with no seam and no inner knot repeated degree times or more (such as the dome); fix
+  review 5's remaining findings; one Codex re-review; then build and run with the usual checkpoint reviews
+  whatever it says, listing open findings beside the results. A "no repair found" example appears in Rhino
+  only if a held-out dome case honestly produces one.
+| M2 | Supplied-grid demo in Rhino, checked on a held-out surface (`Cobra/INCREMENT_16_SUPPLIED_GRID_DEMO.md`) | **Blind run done 2026-11-27: Codex checkpoint 3a PASS.** Plan reviews 1–6 did not pass; the user chose "narrow, fix, then build" (no torus fallback; surfaces with no seam or repeated inner knots). Checkpoints 1–2 failed with five items, all fixed before the run. Answer on the held-out paraboloid patch: 5/5 known repairs verified, 3/3 obstructions certified, both whole-patch twists "no qualifying repair found" (open). Replay agrees. Evidence `Cobra/runs/increment16_dome_20261127a`. **Checkpoint 3b (live Rhino) pending:** needs the user to allow `mcp__rhino__*` |

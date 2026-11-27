@@ -423,9 +423,10 @@ def damped_least_squares(M, r, eps, guard=None):
     others are not divided by tiny numbers."""
     m, n = M.shape
     K = sp.bmat([[sp.identity(m), M], [M.T, -eps * sp.identity(n)]], format="csc")
-    if guard is not None:                      # Increment 15: no solve starts after the deadline
-        guard()
-    out = spla.spsolve(K, np.r_[r, np.zeros(n)])[m:]
+    rhs = np.r_[r, np.zeros(n)]
+    if guard is not None:                      # Increment 15/16: checked once every argument is built, so no
+        guard()                                # solve starts after the deadline
+    out = spla.spsolve(K, rhs)[m:]
     if guard is not None:
         guard()
     return out
@@ -669,9 +670,11 @@ def _solve_constrained(V0, F, polylines, surface_project, config, outline_ids, o
     def keep_record(steps):
         state.update(V_kept=x[:pb.iN].reshape(nV, 3).copy(), best=best, best_feas=best_feas, steps=steps, hist=hist)
         if on_keep is not None:
-            on_keep(dict(V=x[:pb.iN].reshape(nV, 3).copy(), best=None if best is None else best[2].copy(),
-                         best_feasible=None if best_feas is None else best_feas[2].copy(), iterations=steps,
-                         qualifying=best is not None))
+            payload = dict(V=x[:pb.iN].reshape(nV, 3).copy(), best=None if best is None else best[2].copy(),
+                           best_feasible=None if best_feas is None else best_feas[2].copy(), iterations=steps,
+                           qualifying=best is not None)
+            guard()                                        # Increment 16: no save starts after the deadline
+            on_keep(payload)
         guard()                                            # a save that ends after the deadline stops the solve
 
     it, done0, gl = 0, False, None

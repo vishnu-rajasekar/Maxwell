@@ -22,7 +22,8 @@ def face_bounds(V, F):
     r0 is then measured directly along it. (The square root of that eigenvalue would carry rounding of
     order 1e-8 times the panel size, enough to report a flat panel as obstructed at a zero cap.)"""
     p = np.asarray(V, float)[np.asarray(F, np.intp)]
-    q = p - p.mean(axis=1, keepdims=True)
+    rel = p - p[:, :1, :]          # Increment 16: from the panel's own corner, so a far-off panel is not made to
+    q = rel - rel.mean(axis=1, keepdims=True)  # look warped by the rounding of a world-space centroid
     moment = np.einsum("fki,fkj->fij", q, q) / 4.0
     n = np.linalg.eigh(moment)[1][:, :, 0]
     r0 = np.sqrt(np.mean(np.einsum("fkj,fj->fk", q, n) ** 2, axis=1))
@@ -35,7 +36,8 @@ def movement_obstruction(V, F, cap, flat_eps=1e-10, guard=0.0):
     (the smallest cap the faces alone do not rule out). Lengths in the mesh's units."""
     r0, D0 = face_bounds(V, F)
     margin = r0 - (cap + flat_eps * (D0 + 2.0 * cap) + guard)
-    faces = np.flatnonzero(margin > 0)
+    err = 256 * np.finfo(float).eps * (D0 + cap)     # Increment 16: rounding band; a face inside it is not certified
+    faces = np.flatnonzero(margin > err)
     worst = int(np.argmax(margin))
     return dict(obstructed=bool(len(faces)), faces=faces.tolist(), worst_face=worst,
                 worst_margin=float(margin[worst]), lower_bound=float(r0.max()), cap=float(cap),
